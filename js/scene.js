@@ -855,18 +855,21 @@
   function isOnline(c) { return c.busy || c.mode === 'work'; }
   function drawTag(c) {
     const e = c.emp, online = isOnline(c), icon = iconOf(c), sel = selectedId === c.id;
-    const key = (online ? 'on' : 'off') + icon + sel;
+    const alert = c.alert || '';                                   // mis. Mili: "⚠️ Ada yg jatuh tempo" menggantikan nama sampai dikonfirmasi
+    const key = (online ? 'on' : 'off') + icon + sel + '|' + alert;
     if (key === c.tagKey) return; c.tagKey = key;
+    const label = alert || e.name;
     const x = c.tagCv.getContext('2d'), w = c.tagCv.width, h = c.tagCv.height;
     x.clearRect(0, 0, w, h);
-    x.font = '600 48px Fredoka, "Comic Sans MS", system-ui';
-    const tw = x.measureText(e.name).width, ph = 88, pw = 100 + tw + 70, px = (w - pw) / 2, py = (h - ph) / 2;
+    let fs = 48; x.font = '600 ' + fs + 'px Fredoka, "Comic Sans MS", system-ui';
+    while (fs > 26 && x.measureText(label).width + 170 > w - 16) { fs -= 2; x.font = '600 ' + fs + 'px Fredoka, "Comic Sans MS", system-ui'; }   // teks panjang → kecilkan agar muat
+    const tw = x.measureText(label).width, ph = 88, pw = 100 + tw + 70, px = (w - pw) / 2, py = (h - ph) / 2;
     x.shadowColor = 'rgba(0,0,0,.28)'; x.shadowBlur = 10; x.shadowOffsetY = 3;
-    x.fillStyle = 'rgba(255,255,255,.97)'; rr(x, px, py, pw, ph, ph / 2); x.fill(); x.shadowColor = 'transparent';
-    x.lineWidth = sel ? 7 : 4; x.strokeStyle = e.color; rr(x, px, py, pw, ph, ph / 2); x.stroke();
+    x.fillStyle = alert ? 'rgba(255,243,205,.99)' : 'rgba(255,255,255,.97)'; rr(x, px, py, pw, ph, ph / 2); x.fill(); x.shadowColor = 'transparent';
+    x.lineWidth = sel ? 7 : 4; x.strokeStyle = alert ? '#e8590c' : e.color; rr(x, px, py, pw, ph, ph / 2); x.stroke();
     x.fillStyle = e.color; x.beginPath(); x.arc(px + 46, h / 2, 34, 0, 7); x.fill();
     drawIcon(x, icon, px + 46, h / 2, 24, '#1d2433');
-    x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = '#1d2433'; x.fillText(e.name, px + 94, h / 2 + 3);
+    x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = alert ? '#9c2b00' : '#1d2433'; x.fillText(label, px + 94, h / 2 + 3);
     x.fillStyle = online ? '#22c55e' : '#ef4444'; x.beginPath(); x.arc(px + 94 + tw + 30, h / 2, 15, 0, 7); x.fill();
     x.lineWidth = 3; x.strokeStyle = 'rgba(255,255,255,.95)'; x.stroke();
     c.tagTex.needsUpdate = true;
@@ -1493,6 +1496,8 @@
     list.forEach((id) => { chars[id].meet = on !== false; });
     return list;
   };
+  /* ganti teks label nama di atas kepala (null = kembali ke nama). Dipakai Mili: "⚠️ Ada yg jatuh tempo" */
+  S.setAlert = function (id, text) { const c = chars[id]; if (c) c.alert = text || ''; };
   S.select = function (id) { selectedId = id; };
   S.deselect = function () { followId = null; S.select(null); };
   S.faceDataURL = function (id, mood) { const e = KO.byId(id); return faceCanvas(e, mood || 'smile').toDataURL(); };

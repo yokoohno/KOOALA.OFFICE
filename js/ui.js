@@ -372,11 +372,20 @@
     const n8nUrl = h('input', { type: 'url', id: 'setN8nUrl', placeholder: 'https://…n8n.cloud/agent-webhook/…/responses', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }); n8nUrl.value = s.n8nUrl || KO.N8N.url;
     const n8nKey = h('input', { type: 'password', id: 'setN8nKey', placeholder: 'Token Bearer (opsional)', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }); n8nKey.value = s.n8nKey || '';
     const n8nStatus = h('div', { class: 'set-status', id: 'setN8nStatus' });
+    const pxUrl = h('input', { type: 'url', id: 'setPxUrl', placeholder: 'https://kooala-office.NAMA.workers.dev', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }); pxUrl.value = s.proxyUrl || KO.PROXY_URL || '';
+    const taskModel = h('input', { type: 'text', id: 'setTaskModel', placeholder: 'gemini-2.5-flash', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }); taskModel.value = s.taskModel || '';
+    const pxBox = h('div', { class: 'n8n-box' }, h('b', { text: '☁ Cloudflare Worker (Gemini aman)' }),
+      h('label', { class: 'f' }, h('span', { text: 'URL Worker' }), pxUrl),
+      h('label', { class: 'f' }, h('span', { text: 'Model Task / konten panjang (opsional; kosong = bawaan gemini-2.5-flash)' }), taskModel),
+      h('div', { class: 'row' }, h('button', { class: 'primary ghost', type: 'button', text: '🔑 Atur PIN', onclick: () => U.openPin() })),
+      h('p', { class: 'hint', text: 'API key Gemini tersimpan sebagai secret di Worker — tidak ada di browser. Chat memakai model hemat (flash-lite), Task memakai model Task.' }));
     const fillFromPreset = (keep) => {
       const p = KO.PRESETS.find((x) => x.id === sel.value);
       const api = p.type === 'anthropic' || p.type === 'openai' || p.type === 'gemini';
       if (!keep) { url.value = p.url || ''; model.value = p.model || ''; }
-      url.disabled = model.disabled = key.disabled = !api;
+      pxBox.style.display = p.proxy ? '' : 'none';
+      url.disabled = key.disabled = !api || !!p.proxy; model.disabled = !api;
+      url.closest('label').style.display = key.closest('label').style.display = p.proxy ? 'none' : '';
       paidRow.style.display = api ? '' : 'none';
       refBox.style.display = p.type === 'gemini' ? '' : 'none';
     };
@@ -408,7 +417,7 @@
     const paidRow = h('label', { class: 'check warn' }, paid, h('span', { text: 'Saya mengizinkan panggilan API berbayar. Aturan CLAUDE.md: jangan pakai kredit berbayar tanpa izin — tanpa centang ini panggilan API tidak akan dijalankan.' }));
     url.value = s.url || (KO.PRESETS.find((x) => x.id === sel.value) || {}).url || ''; model.value = s.model || (KO.PRESETS.find((x) => x.id === sel.value) || {}).model || ''; key.value = s.key || '';
     sel.addEventListener('change', () => fillFromPreset(false));
-    const collect = () => ({ provider: sel.value, url: url.value.trim(), model: model.value.trim(), key: key.value.trim(), allowPaid: paid.checked, simFallback: fb.checked, n8nLennon: n8nOn.checked, n8nUrl: n8nUrl.value.trim(), n8nKey: n8nKey.value.trim(), miliRefImg: refData });
+    const collect = () => ({ provider: sel.value, url: url.value.trim(), model: model.value.trim(), key: key.value.trim(), allowPaid: paid.checked, simFallback: fb.checked, proxyUrl: pxUrl.value.trim().replace(/\/+$/, ''), taskModel: taskModel.value.trim(), n8nLennon: n8nOn.checked, n8nUrl: n8nUrl.value.trim(), n8nKey: n8nKey.value.trim(), miliRefImg: refData });
     const apply = (v) => { Object.assign(KO.store.settings, v); KO.store.saveSettings(); };
     const test = h('button', { class: 'primary ghost', type: 'button', text: 'Test Connection', onclick: async () => {
       const prev = Object.assign({}, KO.store.settings); apply(collect()); status.className = 'set-status'; status.textContent = 'Menguji koneksi…';
@@ -441,6 +450,7 @@
           h('div', { class: 'row' }, testN8n), n8nStatus,
           h('p', { class: 'hint', text: 'Bila n8n gagal (CORS, timeout, workflow belum aktif), Lennon menjawab SIMULASI berlabel beserta alasannya. Agar browser boleh memanggil n8n, isi Allowed Origins di node Webhook.' })),
         h('label', { class: 'f' }, h('span', { text: 'Provider / preset (semua agen)' }), sel),
+        pxBox,
         h('label', { class: 'f' }, h('span', { text: 'Endpoint URL' }), url),
         h('label', { class: 'f' }, h('span', { text: 'Model' }), model),
         h('label', { class: 'f' }, h('span', { text: 'API key' }), h('div', { class: 'keyrow' }, key, eye)),
@@ -507,10 +517,160 @@
 
   U.bindHud = function () {
     $('#btnApi').addEventListener('click', U.openSettings);
+    $('#btnPin').addEventListener('click', U.openPin);
+    $('#btnData').addEventListener('click', () => U.openData());
+    KO.bus.on('reminders', (items) => { const b = $('#btnData'); if (b) b.classList.toggle('alert', !!(items && items.length)); });
     $('#btnGroup').addEventListener('click', () => (ui.type === 'group' ? U.closePanel() : U.openGroup()));
     $('#clockChip').addEventListener('click', U.toggleSimMenu);
     window.addEventListener('resize', () => { if (ui.type) shiftScene(true); });
   };
+  /* ====== 🔑 PIN Kantor ====== */
+  U.openPin = function () {
+    const root = $('#modalRoot'); root.replaceChildren();
+    const inp = h('input', { type: 'password', id: 'pinInput', placeholder: 'PIN Kantor', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', inputmode: 'text' }); inp.value = KO.proxy.pin();
+    const eye = h('button', { class: 'mini', type: 'button', text: '👁', 'aria-label': 'Tampilkan/sembunyikan PIN', onclick: () => { inp.type = inp.type === 'password' ? 'text' : 'password'; } });
+    const status = h('div', { class: 'set-status' });
+    const say = (ok, t) => { status.className = 'set-status ' + (ok ? 'ok' : 'bad'); status.textContent = (ok ? '' : '⚠ ') + t; };
+    const test = h('button', { class: 'primary ghost', type: 'button', text: 'Tes PIN', onclick: async () => {
+      KO.proxy.setPin(inp.value); status.className = 'set-status'; status.textContent = 'Menguji…';
+      try { const r = await KO.proxy.ping(); say(true, 'PIN benar ✔  D1: ' + (r.d1 ? 'siap' : 'belum') + ' · Push: ' + (r.push ? 'siap' : 'belum') + ' · Sheets: ' + (r.sheets ? 'siap' : 'belum') + ' · Tanggal server (WIB): ' + r.today); }
+      catch (e) { say(false, e.message); }
+    } });
+    const save = h('button', { class: 'primary', type: 'button', text: 'Simpan', onclick: () => { KO.proxy.setPin(inp.value); U.toast(KO.proxy.pin() ? 'PIN Kantor disimpan di perangkat ini.' : 'PIN dihapus.'); root.replaceChildren(); } });
+    const clear = h('button', { class: 'primary ghost', type: 'button', text: 'Hapus PIN', onclick: () => { KO.proxy.setPin(''); inp.value = ''; say(true, 'PIN dihapus dari perangkat ini.'); } });
+    root.append(h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'PIN Kantor' },
+      h('div', { class: 'modal-card' },
+        h('div', { class: 'modal-head' }, h('b', { text: '🔑 PIN Kantor' }), h('button', { class: 'x', onclick: () => root.replaceChildren(), text: '✕', 'aria-label': 'Tutup' })),
+        h('p', { class: 'hint', text: 'PIN dikirim ke Cloudflare Worker lewat header X-Office-Pin pada setiap permintaan AI. Tanpa PIN yang benar, API Gemini tidak bisa dipakai siapa pun yang membuka situs GitHub Pages ini.' }),
+        h('label', { class: 'f' }, h('span', { text: 'PIN Kantor' }), h('div', { class: 'keyrow' }, inp, eye)),
+        h('p', { class: 'hint', text: '🔒 Disimpan lokal di perangkat ini (localStorage), tidak ada di kode. Jangan isi di perangkat bersama.' }),
+        status, h('div', { class: 'row' }, test, save, clear))));
+    setTimeout(() => inp.focus(), 50);
+  };
+
+  /* ====== 📂 Data Tim ====== */
+  U.openData = function (tab) {
+    const root = $('#modalRoot'); root.replaceChildren();
+    const D = KO.data, R = KO.reminders;
+    let cur = tab || 'bhola', draft = D.clients().map((r) => Object.assign({}, r)), filter = 'all';
+    const body = h('div', { class: 'dt-body' });
+    const tabs = h('div', { class: 'tabs' });
+    const TABS = [['bhola', '📚 Bhola'], ['adit', '👤 Adit'], ['rem', '🔔 Reminder']];
+    const statusEl = (txt) => h('div', { class: 'set-status', text: txt || '' });
+    const say = (el, ok, t) => { el.className = 'set-status ' + (ok ? 'ok' : 'bad'); el.textContent = (ok ? '' : '⚠ ') + t; };
+    const fileInput = (accept, onFile) => {
+      const i = h('input', { type: 'file', accept }); i.addEventListener('change', async () => { const f = i.files && i.files[0]; i.value = ''; if (f) await onFile(f); }); return i;
+    };
+
+    /* --- Bhola --- */
+    function paneBhola() {
+      const ta = h('textarea', { rows: 10, placeholder: 'Tempel ringkasan brosur, tabel kontribusi/premi, tipe plan, manfaat, syarat & ketentuan, pengecualian, masa tunggu, batas manfaat…' }); ta.value = D.bhola();
+      const cnt = h('small', { class: 'hint' }); const upd = () => { cnt.textContent = ta.value.length.toLocaleString('id-ID') + ' / ' + D.LIM.bholaStore.toLocaleString('id-ID') + ' karakter (' + D.LIM.bholaPrompt.toLocaleString('id-ID') + ' pertama dikirim ke Bhola tiap permintaan)'; }; ta.addEventListener('input', upd); upd();
+      const st = statusEl();
+      const up = fileInput('.txt,.md,.csv,.tsv,.xlsx,.xls,.pdf', async (f) => {
+        say(st, true, 'Membaca ' + f.name + '…');
+        try { const t = await D.importLibraryFile(f); ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + '=== ' + f.name + ' ===\n' + t.trim(); upd(); say(st, true, f.name + ' ditambahkan (' + t.length.toLocaleString('id-ID') + ' karakter). Tap Simpan.'); }
+        catch (e) { say(st, false, e.message); }
+      });
+      return h('div', { class: 'dt-pane' },
+        h('p', { class: 'hint', text: 'Pustaka produk Prudential Syariah — jadi rujukan Bhola bersama pencarian web resmi prudentialsyariah.co.id. File dibaca di browser; teksnya disimpan di perangkat ini. PDF hasil scan (gambar) tidak terbaca.' }),
+        h('label', { class: 'f' }, h('span', { text: 'Unggah TXT / MD / CSV / XLS / XLSX / PDF' }), up), ta, cnt,
+        h('div', { class: 'row' },
+          h('button', { class: 'primary', type: 'button', text: 'Simpan', onclick: () => { const ok = D.setBhola(ta.value, 'manual'); say(st, ok, ok ? 'Pustaka Bhola tersimpan.' : 'Gagal menyimpan (penyimpanan perangkat penuh?).'); } }),
+          h('button', { class: 'primary ghost', type: 'button', text: 'Kosongkan', onclick: () => { ta.value = ''; D.setBhola('', ''); upd(); say(st, true, 'Pustaka dikosongkan.'); } })), st);
+    }
+
+    /* --- Adit --- */
+    function paneAdit() {
+      const st = statusEl(), sum = h('div', { class: 'hint' }), tbody = h('tbody'), csvTa = h('textarea', { rows: 4, placeholder: 'nama, polis, jatuh_tempo, jenis_reminder, catatan\nBudi, P-001, 2026-12-15, Jatuh tempo premi, Kontak via WA' });
+      const badge = (r) => { const d = D.daysLeft(r); return d == null ? ['⚠ tanggal?', 'bad'] : d < 0 ? ['lewat ' + (-d) + ' hr', 'bad'] : d <= 2 ? [d === 0 ? 'hari ini' : d + ' hr', 'soon'] : d <= 30 ? [d + ' hr', 'ok'] : [d + ' hr', '']; };
+      const passes = (r) => { const d = D.daysLeft(r); return filter === 'all' || (filter === 'bad' ? d == null : filter === 'late' ? d != null && d < 0 : d != null && d >= 0 && d <= +filter); };
+      const summary = () => { const bad = draft.filter((r) => D.daysLeft(r) == null).length; sum.textContent = draft.length + ' baris · ' + draft.filter((r) => { const d = D.daysLeft(r); return d != null && d >= 0 && d <= 30; }).length + ' jatuh tempo ≤30 hari · ' + bad + ' tanggal bermasalah · hari ini ' + D.longDate(D.todayISO()) + ' (WIB)'; };
+      const renderRows = () => {
+        tbody.replaceChildren(); let shown = 0;
+        draft.forEach((r, i) => {
+          if (!passes(r) || shown >= 200) return; shown++;
+          const b = h('span', { class: 'bd' }); const setB = () => { const [t, c] = badge(r); b.textContent = t; b.className = 'bd ' + c; }; setB();
+          const cell = (f, ph) => { const el = h('input', { type: 'text', value: r[f], placeholder: ph, 'aria-label': f }); el.addEventListener('input', () => { r[f] = el.value; }); el.addEventListener('change', () => { if (f === 'jatuh_tempo') { const p = D.parseDate(el.value); if (p) { r[f] = p; el.value = p; } } setB(); summary(); }); return h('td', null, el); };
+          tbody.append(h('tr', null, cell('nama', 'Nama'), cell('polis', 'No. polis'), h('td', null, h('div', { class: 'cell2' }, cell('jatuh_tempo', 'YYYY-MM-DD').firstChild, b)), cell('jenis_reminder', 'Jenis'), cell('catatan', 'Catatan'),
+            h('td', null, h('button', { class: 'mini', type: 'button', text: '✕', 'aria-label': 'Hapus baris', onclick: () => { draft.splice(i, 1); renderRows(); summary(); } }))));
+        });
+        if (!shown) tbody.append(h('tr', null, h('td', { colspan: 6, class: 'hint', text: draft.length ? 'Tidak ada baris yang cocok dengan filter.' : 'Belum ada data. Unggah file, impor Google Sheets, atau tempel CSV di bawah.' })));
+        summary(); csvTa.value = D.toCsv(draft);
+      };
+      const take = (res, label) => {
+        draft = res.rows; renderRows();
+        say(st, !res.bad, label + ': ' + res.rows.length + ' baris dibaca' + (res.noHeader ? ' (tanpa header → urutan kolom dianggap nama, polis, jatuh_tempo, jenis_reminder, catatan)' : '') + (res.bad ? '; ' + res.bad + ' tanggal tak terbaca — perbaiki di tabel (format YYYY-MM-DD). Perhatian: a/b/c dianggap hari/bulan/tahun.' : '') + ' Tap Simpan untuk memakai.');
+      };
+      const up = fileInput('.csv,.txt,.tsv,.xlsx,.xls', async (f) => { say(st, true, 'Membaca ' + f.name + '…'); try { take(await D.importClientsFile(f), f.name); D._name = f.name; } catch (e) { say(st, false, e.message); } });
+      const filt = h('select', null, [['all', 'Semua'], ['late', 'Sudah lewat'], ['2', '≤ 2 hari'], ['7', '≤ 7 hari'], ['30', '≤ 30 hari'], ['bad', 'Tanggal bermasalah']].map(([v, t]) => h('option', { value: v, text: t })));
+      filt.addEventListener('change', () => { filter = filt.value; renderRows(); });
+      const sid = h('input', { type: 'text', placeholder: 'Link / ID Google Sheets', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }), rng = h('input', { type: 'text', placeholder: 'Rentang (mis. Nasabah!A1:E500)', value: 'A1:E2000', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+      const sheetBtn = h('button', { class: 'primary ghost', type: 'button', text: '📥 Impor Sheet', onclick: async () => {
+        const m = /\/d\/([A-Za-z0-9_-]{20,})/.exec(sid.value) || /^([A-Za-z0-9_-]{20,})$/.exec(sid.value.trim());
+        if (!m) { say(st, false, 'Tempel link Google Sheets atau ID-nya.'); return; }
+        say(st, true, 'Membaca Google Sheets lewat Worker…');
+        try { take(await R.importSheet(m[1], rng.value.trim() || 'A1:E2000'), 'Google Sheets'); } catch (e) { say(st, false, e.message + ' — pastikan Sheet sudah di-share (Viewer) ke email service account dan Worker punya GOOGLE_SERVICE_ACCOUNT.'); }
+      } });
+      renderRows();
+      return h('div', { class: 'dt-pane' },
+        h('p', { class: 'hint', text: 'Format: nama, polis, jatuh_tempo, jenis_reminder, catatan. Tanggal diproses dengan zona Asia/Jakarta (disarankan YYYY-MM-DD). Adit memakai tabel ini untuk memfilter jatuh tempo & menulis draf pesan; Mili mengingatkan H-2.' }),
+        h('label', { class: 'f' }, h('span', { text: 'Unggah CSV / TXT / XLS / XLSX' }), up),
+        h('div', { class: 'f' }, h('span', { text: 'Google Sheets (aman, tanpa dipublikasikan — Sheet di-share ke service account)' }), sid, rng, h('div', { class: 'row' }, sheetBtn)),
+        h('label', { class: 'f' }, h('span', { text: 'Filter pratinjau' }), filt), sum,
+        h('div', { class: 'dt-wrap' }, h('table', { class: 'dt' }, h('thead', null, h('tr', null, ['Nama', 'Polis', 'Jatuh tempo', 'Jenis', 'Catatan', ''].map((t) => h('th', { text: t })))), tbody)),
+        h('div', { class: 'row' }, h('button', { class: 'primary ghost', type: 'button', text: '+ Baris', onclick: () => { draft.push({ nama: '', polis: '', jatuh_tempo: '', jenis_reminder: '', catatan: '' }); filter = 'all'; filt.value = 'all'; renderRows(); } }),
+          h('button', { class: 'primary ghost', type: 'button', text: '⬇ CSV', onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob([D.toCsv(draft)], { type: 'text/csv' })), download: 'data-nasabah.csv' }); document.body.append(a); a.click(); a.remove(); } })),
+        h('label', { class: 'f' }, h('span', { text: 'Atau tempel / edit sebagai CSV' }), csvTa, h('div', { class: 'row' }, h('button', { class: 'primary ghost', type: 'button', text: 'Terapkan teks ke tabel', onclick: () => take(D.rowsFromCsv(csvTa.value), 'CSV') }))),
+        h('div', { class: 'row' }, h('button', { class: 'primary', type: 'button', text: 'Simpan data nasabah', onclick: () => {
+          const ok = D.setClients(draft, D._name || 'manual'); draft = D.clients().map((r) => Object.assign({}, r)); renderRows();
+          const bad = draft.filter((r) => D.daysLeft(r) == null).length;
+          say(st, ok && !bad, ok ? 'Tersimpan: ' + draft.length + ' baris.' + (bad ? ' ' + bad + ' baris bertanggal tidak valid tidak akan masuk reminder.' : '') + (KO.store.settings.remindSource === 'server' ? ' Buka tab Reminder → Sinkron ke server agar Cron memakai data terbaru.' : '') : 'Gagal menyimpan (penyimpanan perangkat penuh?).');
+        } }), h('button', { class: 'primary ghost', type: 'button', text: 'Kosongkan', onclick: () => { draft = []; D.setClients([], ''); renderRows(); say(st, true, 'Data nasabah dikosongkan di perangkat ini.'); } })), st,
+        h('p', { class: 'hint', text: '🔒 Data nasabah disimpan di perangkat ini. Saat Adit/Mili dipakai, sebagian baris ikut terkirim ke Gemini lewat Worker. Gemini tier gratis dapat dipakai Google untuk perbaikan produk — untuk data nasabah asli pakai akun berbilling (tier berbayar) atau samarkan nama/polis.' }));
+    }
+
+    /* --- Reminder --- */
+    function paneRem() {
+      const st = statusEl(), info = h('div', { class: 'hint' }), list = h('div', { class: 'rem-list' }), pst = h('div', { class: 'hint' });
+      const draw = async () => {
+        const it = R.items();
+        info.textContent = 'Sumber: ' + (R.source() === 'server' ? 'server (D1)' : 'lokal di perangkat ini') + ' · ' + (it.length ? it.length + ' reminder aktif belum dikonfirmasi' : 'tidak ada reminder aktif') + (R.lastError() ? ' · ⚠ ' + R.lastError() : '');
+        list.replaceChildren(...it.map((x) => h('div', { class: 'rem-item' }, h('b', { text: x.nama || '(tanpa nama)' }), ' — ' + (x.polis ? 'polis ' + x.polis + ' — ' : '') + D.longDate(x.jatuh_tempo) + ' (' + (x.days < 0 ? 'lewat ' + (-x.days) + ' hari' : x.days === 0 ? 'hari ini' : x.days + ' hari lagi') + ')')));
+        const ps = await R.pushState();
+        pst.textContent = 'Notifikasi saat aplikasi tertutup: ' + (ps.on ? 'AKTIF di perangkat ini ✔' : 'belum aktif') + (ps.support && !ps.support.ok ? ' — ' + ps.support.reason : '');
+      };
+      const run = (label, fn) => async () => { say(st, true, label + '…'); try { const r = await fn(); say(st, true, r); await draw(); } catch (e) { say(st, false, e.message); } };
+      draw();
+      const btn = (t, fn, ghost) => h('button', { class: 'primary' + (ghost === false ? '' : ' ghost'), type: 'button', text: t, onclick: fn });
+      return h('div', { class: 'dt-pane' },
+        h('p', { class: 'hint', text: 'Mili mengingatkan Bos 2 hari sebelum jatuh tempo (jatuh tempo 15 Des → pengingat 13 Des). Saat aplikasi TERBUKA: pesan di chat Mili + bubble "⚠️ Ada yg jatuh tempo" sampai Bos membalas "OK" / "Terima kasih info nya". Saat aplikasi TERTUTUP: hanya lewat notifikasi push dari Cron Cloudflare (aktifkan di bawah). Tanpa push, bubble/chat tidak bisa muncul ketika aplikasi ditutup.' }),
+        info, list,
+        h('b', { text: '☁ Server (agar reminder tetap jalan walau aplikasi ditutup)' }),
+        h('div', { class: 'row wrap' },
+          btn('☁ Sinkron data ke server', run('Mengunggah ke server', async () => 'Server menyimpan ' + (await R.syncToServer()) + ' nasabah. Cron harian (07:00 WIB) memakai data ini.'), false),
+          btn('⬇ Ambil dari server', run('Mengambil dari server', async () => (await R.pullFromServer()) + ' nasabah diambil dari server.')),
+          btn('▶ Cek harian sekarang', run('Menjalankan pengecekan', async () => { const r = await KO.proxy.call('/api/cron/run', { method: 'POST', body: {} }); return 'Aktif: ' + r.active + ' reminder · push terkirim ' + ((r.push && r.push.sent) || 0) + (r.push && r.push.skipped ? ' (' + r.push.skipped + ')' : '') + '.'; }))),
+        h('b', { text: '🔔 Notifikasi push' }), pst,
+        h('div', { class: 'row wrap' },
+          btn('Aktifkan notifikasi', run('Mengaktifkan', async () => { await R.enablePush(); return 'Notifikasi aktif di perangkat ini ✔'; }), false),
+          btn('Matikan', run('Mematikan', async () => { await R.disablePush(); return 'Notifikasi dimatikan.'; })),
+          btn('Kirim tes', run('Mengirim tes', async () => { const r = await KO.proxy.call('/api/push/test', { method: 'POST', body: {} }); return 'Terkirim: ' + r.sent + ', gagal: ' + r.failed + (r.skipped ? ' (' + r.skipped + ')' : '') + '.'; }))),
+        st,
+        h('p', { class: 'hint', text: 'iPhone/iPad: push hanya bekerja bila aplikasi dipasang lewat Safari → Bagikan → Tambah ke Layar Utama (iOS 16.4+), dibuka dari ikon itu, dan izin notifikasi diberikan. Notifikasi push berisi pengingat umum (tanpa nama nasabah); daftar lengkap muncul di chat Mili saat aplikasi dibuka.' }));
+    }
+
+    const render = () => {
+      tabs.replaceChildren(...TABS.map(([k, t]) => h('button', { class: 'tab' + (k === cur ? ' on' : ''), type: 'button', text: t, onclick: () => { cur = k; render(); } })));
+      body.replaceChildren(cur === 'bhola' ? paneBhola() : cur === 'adit' ? paneAdit() : paneRem());
+    };
+    render();
+    root.append(h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Data Tim' },
+      h('div', { class: 'modal-card wide' },
+        h('div', { class: 'modal-head' }, h('b', { text: '📂 Data Tim' }), h('button', { class: 'x', onclick: () => root.replaceChildren(), text: '✕', 'aria-label': 'Tutup' })),
+        tabs, body)));
+  };
+
   U.ui = ui;
   U.statusOf = statusOf;
 })();

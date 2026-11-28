@@ -190,6 +190,7 @@
       text = (text || '').trim(); if (!text) return;
       const emp = KO.byId(empId);
       store().addMsg(empId, 'boss', text);
+      if (empId === 'mili' && KO.reminders && KO.reminders.tryAck(text)) return;   // "OK" / "Terima kasih info nya" → reminder ditandai dibaca (tanpa memanggil AI)
       const cmd = commandIntent(text);
       if (cmd) return runCommand(empId, empId, text, cmd);        // aksi nyata: masukin task / kirim ke agen
       const intent = meetingIntent(text);

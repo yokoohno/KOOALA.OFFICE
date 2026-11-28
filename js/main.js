@@ -32,6 +32,7 @@
     }
 
     KO.ui.renderRoster();
+    if (KO.reminders) KO.reminders.start();
     KO.ui.initBanner();
     tick();
     setInterval(tick, 1000);

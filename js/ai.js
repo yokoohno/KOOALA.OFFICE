@@ -11,6 +11,10 @@
   function effective() {
     const s = KO.store.settings;
     const p = KO.PRESETS.find((x) => x.id === s.provider) || KO.PRESETS[0];
+    if (p.proxy) {      // Gemini lewat Cloudflare Worker: key tidak ada di browser; yang dikirim hanya PIN Kantor
+      const base = (KO.proxy ? KO.proxy.base() : '');
+      return { type: p.type, preset: p, proxy: true, url: base ? base + '/gemini' : '', model: (s.model || p.model || '').trim(), taskModel: (s.taskModel || p.taskModel || '').trim(), key: '' };
+    }
     return { type: p.type, preset: p, url: (s.url || p.url || '').trim(), model: (s.model || p.model || '').trim(), key: (s.key || '').trim() };
   }
   function isApi(type) { return type === 'anthropic' || type === 'openai' || type === 'gemini'; }
@@ -22,6 +26,11 @@
     if (cfg.type === 'simulation') return null;
     if (cfg.type === 'builtin') return builtinAvailable() ? null : 'Claude bawaan hanya tersedia di dalam claude.ai.';
     if (!s.allowPaid) return 'Panggilan API berbayar belum diizinkan (aturan: jangan pakai kredit berbayar tanpa izin). Centang izin di ⚙ API.';
+    if (cfg.proxy) {
+      if (!cfg.url) return 'URL Worker belum diisi (⚙ API → URL Worker, atau PROXY_URL di js/config.js).';
+      if (!KO.proxy.pin()) return 'PIN Kantor belum diisi. Tap tombol 🔑 PIN di atas.';
+      return cfg.model ? null : 'Nama model belum diisi.';
+    }
     if (!cfg.url) return 'Endpoint URL belum diisi.';
     if (!cfg.model) return 'Nama model belum diisi.';
     if (!cfg.key) return 'API key belum diisi.';
@@ -87,7 +96,9 @@
     return 'STATUS TASK TIM (data aplikasi saat ini; deadline belum dicatat di aplikasi):\n' + (tasks.length ? rows.join('\n') : 'Belum ada task sama sekali.');
   }
   function systemFor(emp) {
-    return [KO.DOCS.base, KO.rosterText(), KO.DOCS.roles[emp.id], KO.DOCS.persona[emp.id], emp.id === 'mili' ? teamStatus() : null, timeContext()].filter(Boolean).join('\n\n');
+    const web = emp.id === 'bhola' ? (webForBhola() ? 'AKSES WEB AKTIF: kamu bisa mencari di domain resmi prudentialsyariah.co.id (hasil disaring ke sumber resmi). Selalu tampilkan sumber; bila tidak ada sumber resmi, katakan terus terang.' : 'AKSES WEB TIDAK AKTIF saat ini (butuh preset "Gemini via Cloudflare Worker"): jawab hanya dari pustaka internal "Data Tim", dan katakan bila informasi tidak ada.') : null;
+    return [KO.DOCS.base, KO.rosterText(), KO.DOCS.roles[emp.id], KO.DOCS.persona[emp.id], web, KO.data ? KO.data.contextFor(emp.id) : null,
+      emp.id === 'mili' ? teamStatus() : null, emp.id === 'mili' && KO.reminders ? KO.reminders.contextFor('mili') : null, timeContext()].filter(Boolean).join('\n\n');
   }
   function chatSystem(emp, group) {
     const extra = group
@@ -173,6 +184,15 @@
   }
   /* ---------- Google AI Studio (Gemini): chat, task + Google Search (Lennon), gambar komik (Paul) ---------- */
   function geminiBase(cfg) { return (cfg.url || 'https://generativelanguage.googleapis.com/v1beta/models').replace(/\/+$/, '').replace(/:generateContent.*$/, ''); }
+  function geminiUrl(cfg, model) {
+    const u = geminiBase(cfg) + '/' + encodeURIComponent(model) + ':generateContent';
+    return cfg.proxy ? u : u + '?key=' + encodeURIComponent(cfg.key);
+  }
+  function geminiHeaders(cfg) { return cfg.proxy ? { 'content-type': 'application/json', 'X-Office-Pin': KO.proxy.pin() } : { 'content-type': 'application/json' }; }
+  function geminiFail(cfg, res, raw) {
+    if (cfg.proxy && res.status === 401) { if (KO.ui && KO.ui.toast) KO.ui.toast('🔑 ' + KO.proxy.pinMessage); return new AIError('pin', KO.proxy.pinMessage); }
+    return httpError(res.status, raw);
+  }
   function geminiText(j) {
     const c = j && j.candidates && j.candidates[0];
     const parts = (c && c.content && c.content.parts) || [];
@@ -197,6 +217,21 @@
     lennon: /viral|tren|trend|berita|hype|lagi (ramai|naik|rame|hot)|trending|sosmed|socmed|media sosial|tiktok|threads|twitter|\bx\b|instagram|reels|google trends|riset|cari(in|kan)?\b|search|terbaru|hari ini|minggu ini/i,
     paul: /referensi|reference|desain|design|hype|contoh|inspirasi|trend|tren|gaya|style|visual|pinterest|behance|dribbble|cari(in|kan)?\b|riset|search|terbaru/i
   };
+  /* Bhola: pencarian web hanya lewat Worker (disaring ke prudentialsyariah.co.id). Task selalu; chat bila menyangkut produk/info resmi. */
+  const BHOLA_CHAT = /prudential|syariah|pru\w*|manfaat|syarat|ketentuan|pengecualian|masa tunggu|premi|kontribusi|ujrah|tabarru|plan\b|produk|rider|santunan|rawat inap|brosur|resmi|terbaru|cari(in|kan)?\b|search|web|situs|website|link/i;
+  function webForBhola() { return !!effective().proxy; }
+  function wantsBholaSearch(req) {
+    if (req.emp !== 'bhola' || !webForBhola()) return false;
+    if (req.kind === 'task') return true;
+    if (req.kind !== 'chat' && req.kind !== 'group') return false;
+    const last = [].concat(req.messages || []).reverse().find((m) => m.role === 'user');
+    return !!(last && BHOLA_CHAT.test(String(last.content)));
+  }
+  function bholaSources(o) {
+    const li = (a) => a.map((x, i) => (i + 1) + '. ' + x.title + ' — ' + x.uri).join('\n');
+    if (!o || !o.official || !o.official.length) return '\n\nSumber resmi prudentialsyariah.co.id:\n⚠ Tidak ada sumber resmi yang dikutip untuk jawaban ini — anggap BELUM terverifikasi. Cek langsung di prudentialsyariah.co.id atau tambahkan brosur ke 📂 Data Tim.';
+    return '\n\nSumber resmi prudentialsyariah.co.id:\n' + li(o.official) + (o.other && o.other.length ? '\n⚠ Google juga mengutip sumber non-resmi (' + o.other.map((x) => x.title).join(', ') + '); jangan dipakai sebagai dasar manfaat/premi/ketentuan.' : '');
+  }
   function wantsSearch(req) {
     if (req.emp !== 'lennon' && req.emp !== 'paul') return false;
     if (req.kind === 'task') return true;
@@ -206,20 +241,21 @@
   }
   async function callGemini(cfg, req, signal) {
     const contents = (req.messages || []).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content) }] }));
-    const research = wantsSearch(req);
+    const research = wantsSearch(req), bsearch = wantsBholaSearch(req);
+    const model = (cfg.proxy && req.kind === 'task' && cfg.taskModel) ? cfg.taskModel : cfg.model;
     const payload = {
       contents,
       generationConfig: { maxOutputTokens: Math.max(req.maxTokens || 1500, 4096) }
     };
     if (req.system) payload.systemInstruction = { parts: [{ text: req.system }] };
     if (research) payload.tools = [{ googleSearch: {} }];                 // Lennon: tren/berita/sosmed · Paul: referensi desain — lewat Google Search
-    const res = await fetch(geminiBase(cfg) + '/' + encodeURIComponent(cfg.model) + ':generateContent?key=' + encodeURIComponent(cfg.key), {
-      method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload)
-    });
+    if (bsearch) payload._office = { agent: 'bhola' };                     // Worker: Google Search dipaksa site:prudentialsyariah.co.id + saring sumber resmi
+    const res = await fetch(geminiUrl(cfg, model), { method: 'POST', signal, headers: geminiHeaders(cfg), body: JSON.stringify(payload) });
     const raw = await res.text();
-    if (!res.ok) throw httpError(res.status, raw);
+    if (!res.ok) throw geminiFail(cfg, res, raw);
     let j; try { j = JSON.parse(raw); } catch (e) { throw new AIError('parse', 'Balasan Gemini bukan JSON yang valid.'); }
     const r = geminiText(j);
+    if (bsearch) return r.text + bholaSources(j._office);
     if (!research) return r.text;
     const src = groundingSources(r.cand);
     if (!src.length) return r.text + '\n\nSumber Referensi Google Search:\n(Google Search tidak mengembalikan sumber untuk jawaban ini — anggap tren di atas BELUM terverifikasi.)';
@@ -243,12 +279,12 @@
     if (ref) parts.push({ inlineData: { mimeType: ref.mime, data: ref.data } });
     const to = withTimeout(120000, signal);
     try {
-      const res = await fetch(geminiBase(cfg) + '/' + IMAGE_MODEL + ':generateContent?key=' + encodeURIComponent(cfg.key), {
-        method: 'POST', signal: to.signal, headers: { 'content-type': 'application/json' },
+      const res = await fetch(geminiUrl(cfg, IMAGE_MODEL), {
+        method: 'POST', signal: to.signal, headers: geminiHeaders(cfg),
         body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['IMAGE'] } })
       });
       const raw = await res.text();
-      if (!res.ok) throw httpError(res.status, raw);
+      if (!res.ok) throw geminiFail(cfg, res, raw);
       let j; try { j = JSON.parse(raw); } catch (e) { throw new AIError('parse', 'Balasan Gemini bukan JSON yang valid.'); }
       const c = j.candidates && j.candidates[0];
       const img = ((c && c.content && c.content.parts) || []).map((p) => p.inlineData || p.inline_data).find((d) => d && d.data);
@@ -478,7 +514,7 @@
 
   KO.ai = {
     AIError, effective, isApi, builtinAvailable, notReadyReason, humanize,
-    chatRequest, groupRequest, taskRequest, complete, wantsSearch, jakartaNow, generatePanelImage, splitPanels, test, testN8n, useN8n, parseDeliverable, SIM_TAG,
+    chatRequest, groupRequest, taskRequest, complete, wantsSearch, wantsBholaSearch, bholaSources, jakartaNow, generatePanelImage, splitPanels, test, testN8n, useN8n, parseDeliverable, SIM_TAG,
     get isReal() { return effective().type !== 'simulation'; }
   };
 })();
