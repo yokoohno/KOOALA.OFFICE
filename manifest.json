@@ -1,0 +1,17 @@
+{
+  "name": "Kooala.inc Virtual Agent Office",
+  "short_name": "Kooala Office",
+  "description": "Kantor virtual 3D bergaya Roblox untuk tim agen AI Kooala.inc",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#7b9db3",
+  "theme_color": "#7b9db3",
+  "lang": "id",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

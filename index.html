@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Kooala.inc Virtual Agent Office</title>
+<meta name="description" content="Kantor virtual 3D bergaya Roblox untuk tim agen AI Kooala.inc">
+<meta name="theme-color" content="#7b9db3">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kooala Office">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="scene" aria-label="Kantor virtual 3D"></canvas>
+<div id="noGL" class="nogl" hidden></div>
+
+<header id="hud">
+  <div class="hud-row">
+    <button id="clockChip" class="chip clock" aria-haspopup="true">
+      <span id="clockDot" class="dot"></span>
+      <span class="clock-main"><b id="clockTime">--:--:--</b><small id="clockStatus">memuat…</small></span>
+    </button>
+    <div class="spacer"></div>
+    <button id="btnGroup" class="pill">💬 <span>Grup</span><i id="groupBadge" class="badge" hidden></i></button>
+    <button id="btnApi" class="pill">⚙ <span>API</span></button>
+  </div>
+  <div id="simMenu" class="sim-menu" hidden></div>
+  <div id="roster" class="roster"></div>
+</header>
+
+<aside id="panel" class="panel" aria-hidden="true"></aside>
+<div id="modalRoot"></div>
+<div id="banner" class="banner" hidden></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/store.js"></script>
+<script src="js/clock.js"></script>
+<script src="js/seed.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/actions.js"></script>
+<script src="js/logo.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/billiards.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
