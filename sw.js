@@ -1,10 +1,10 @@
 /* Service worker sederhana: app shell cache-first, three.js & font runtime-cache.
    Panggilan API (POST / domain lain selain CDN & font) TIDAK pernah di-cache. */
-const VERSION = 'kooala-office-v17';
+const VERSION = 'kooala-office-v18';
 const SHELL = [
   './', './index.html', './manifest.json',
   './css/style.css',
-  './js/config.js', './js/store.js', './js/clock.js', './js/seed.js', './js/ai.js',
+  './js/config.js', './js/store.js', './js/proxy.js', './js/data.js', './js/clock.js', './js/seed.js', './js/reminders.js', './js/ai.js',
   './js/actions.js', './js/logo.js', './js/nav.js', './js/billiards.js', './js/scene.js', './js/ui.js', './js/main.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
@@ -40,4 +40,19 @@ self.addEventListener('fetch', (e) => {
       return hit || net; // cache-first, lalu perbarui di latar belakang
     })
   );
+});
+
+/* ---- Web Push: pengingat jatuh tempo dari Cron Cloudflare (tanpa payload; teks umum agar data nasabah tidak lewat push) ---- */
+self.addEventListener('push', (e) => {
+  e.waitUntil(self.registration.showNotification('⚠️ Ada yg jatuh tempo', {
+    body: 'Mili: ada nasabah yang perlu diingatkan. Buka Kooala Office untuk melihat daftarnya.',
+    icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: 'kooala-due', renotify: true
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ('focus' in c) return c.focus(); }
+    return self.clients.openWindow('./');
+  }));
 });

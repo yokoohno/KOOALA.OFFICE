@@ -76,3 +76,6 @@ Lewat preset Gemini (Google Search): **Lennon** meriset tren/viral/berita/sosmed
 - **Bhola** (Librarian & Financial Planner) dan **Adit** (Client & Reminder Specialist) bergabung. Jenis hasil baru: `plan` (📊) dan `client` (🔔).
 - Meja tim kini blok 3×2: belakang Lennon · Ringo · Bhola, depan Paul · George · Adit, dipisah sekat kaca bening dari zona Bhola & Adit. Papan nama meja dihapus.
 - Ruang meeting memuat 7 titik (4 kursi + 3 berdiri).
+
+## Gemini aman + Data Tim + Reminder Mili (v18)
+Lihat **PANDUAN-CLOUDFLARE.md** (pemasangan Worker, D1, Cron, Push, Google Sheets, pengujian). File baru: `worker.js`, `wrangler.toml`, `schema.sql`, `scripts/gen-vapid.mjs`, `js/proxy.js`, `js/data.js`, `js/reminders.js`.

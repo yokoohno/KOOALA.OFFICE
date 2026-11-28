@@ -1,0 +1,18 @@
+name = "kooala-office"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+# Isi ALLOWED_ORIGIN dengan alamat GitHub Pages Anda (tanpa garis miring di akhir)
+[vars]
+ALLOWED_ORIGIN = "https://USERNAME.github.io"
+VAPID_SUBJECT = "mailto:EMAIL_ANDA@example.com"
+
+# Cron harian 00:00 UTC = 07:00 WIB
+[triggers]
+crons = ["0 0 * * *"]
+
+# Setelah `wrangler d1 create kooala-office-db`, salin database_id ke bawah ini
+[[d1_databases]]
+binding = "DB"
+database_name = "kooala-office-db"
+database_id = "ISI_DATABASE_ID"
