@@ -148,3 +148,27 @@ input:disabled{opacity:.5}
 .panel-err{font-size:12px;line-height:1.4;color:#c0334d;padding:8px;background:#fdeef1;border-radius:8px;word-break:break-word}
 .ref-box{display:flex;flex-direction:column;gap:6px;margin:8px 0}
 .ref-prev{max-width:120px;max-height:120px;border-radius:10px;border:1px solid var(--line);object-fit:cover}
+
+/* ---- Data Tim / PIN / reminder ---- */
+.hud-row{flex-wrap:wrap}
+.pill.alert{background:#fff3cd;box-shadow:0 0 0 2px #e8590c,0 2px 10px rgba(20,30,60,.16)}
+@media (max-width:520px){.pill.ico span{display:none}.pill.ico{padding:9px 11px}}
+.modal-card.wide{width:min(760px,100%)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tab{border:0;background:#eef1fb;border-radius:12px;padding:8px 12px;font-weight:600;cursor:pointer}
+.tab.on{background:#4f6bed;color:#fff}
+.dt-body,.dt-pane{display:flex;flex-direction:column;gap:10px}
+.dt-pane textarea{width:100%;box-sizing:border-box;border:1px solid #d6def5;border-radius:12px;padding:10px;font:inherit;font-size:14px}
+.dt-pane input[type=text],.dt-pane select{width:100%;box-sizing:border-box;border:1px solid #d6def5;border-radius:10px;padding:8px;font:inherit;font-size:14px}
+.dt-wrap{overflow:auto;max-height:300px;border:1px solid #e3e8f7;border-radius:12px}
+.dt{border-collapse:collapse;min-width:640px;width:100%;font-size:13px}
+.dt th{position:sticky;top:0;background:#f3f6ff;text-align:left;padding:6px 8px;z-index:1}
+.dt td{padding:3px 4px;border-top:1px solid #eef1fb}
+.dt td input{width:100%;min-width:70px;border:1px solid transparent;background:#fafbff;border-radius:8px;padding:6px;font:inherit;font-size:13px;box-sizing:border-box}
+.dt td input:focus{border-color:#4f6bed;background:#fff;outline:0}
+.cell2{display:flex;gap:4px;align-items:center;min-width:150px}
+.bd{font-size:11px;white-space:nowrap;padding:2px 6px;border-radius:8px;background:#eef1fb}
+.bd.ok{background:#dcf6e4}.bd.soon{background:#ffe3b3}.bd.bad{background:#ffd5d5}
+.row.wrap{flex-wrap:wrap}
+.rem-item{font-size:13px;background:#fff3cd;border-radius:10px;padding:6px 9px;margin-top:4px}
+.row.wrap>*{flex:1 1 150px}
