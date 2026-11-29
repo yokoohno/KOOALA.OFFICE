@@ -1075,7 +1075,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     stand:    { legL: 0, legR: 0, armLx: 0, armRx: 0, lean: 0 },
     sofa:     { legL: -Math.PI / 2, legR: -Math.PI / 2, armLx: -1.15, armRx: -0.5, lean: 0 },
     coffee:   { legL: 0, legR: 0, armLx: 0, armRx: -1.0, lean: 0 },
-    billiard: { legL: 0, legR: 0, armLx: -1.83, armRx: -1.83, lean: 0.55 }   // tangan setinggi bibir meja (tongkat di atas kain, bukan di bawah meja)
+    billiard: { legL: 0, legR: 0, armLx: -1.83, armRx: -1.83, lean: 0.55 },  // tangan setinggi bibir meja (tongkat di atas kain, bukan di bawah meja)
     game:     { legL: -Math.PI / 2, legR: -Math.PI / 2, armLx: -1.1, armRx: -1.1, lean: 0.12 }   // duduk di sofa, kedua tangan memegang controller
   };
   function setPose(c, name) { Object.assign(c.tgt, POSE[name]); }
