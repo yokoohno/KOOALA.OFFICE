@@ -373,7 +373,7 @@
     return { on: s.n8nLennon !== false, url: (s.n8nUrl || (KO.N8N && KO.N8N.url) || '').trim(), key: (s.n8nKey || '').trim() };
   }
   function useN8n(empId) {
-    if (effective().proxy) return false;                    // preset Gemini via Worker: request HANYA ke Worker (tanpa jalur n8n/provider lain)
+    /* (dulu: preset Gemini via Worker memblokir n8n sepenuhnya. Sekarang Lennon tetap boleh ke n8n bila ada di KO.N8N.agents; agen lain tetap hanya lewat Worker.) */
     return !!(KO.N8N && KO.N8N.agents.indexOf(empId) >= 0 && n8nSettings().on && n8nSettings().url);
   }
   function n8nSession(kind) {
