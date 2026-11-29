@@ -118,11 +118,20 @@
 
   /* dinding = group dengan sumbu lokal: x sepanjang dinding, y ke atas, +z ke dalam ruangan.
      Semua yang menempel (jendela, logo, papan, rak) jadi anak group → ikut hilang saat dinding disembunyikan. */
-  function wallGroup(name, x, z, ry, w, color) {
+  function wallGroup(name, x, z, ry, w, color, open) {
     const g = new T.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
-    const m = new T.Mesh(new T.PlaneGeometry(w, ROOM.h), new T.MeshLambertMaterial({ color }));
-    m.position.y = ROOM.h / 2; m.receiveShadow = true; g.add(m);
-    box(g, w, 0.5, 0.3, 0, 0.25, 0.15, '#5b4330', { cast: false });          // list dinding
+    const mat = new T.MeshLambertMaterial({ color });
+    const seg = (a, b, y0, y1) => { const m = new T.Mesh(new T.PlaneGeometry(b - a, y1 - y0), mat); m.position.set((a + b) / 2, (y0 + y1) / 2, 0); m.receiveShadow = true; g.add(m); };
+    if (open) {                                                              // celah pintu: dua segmen penuh + ambang atas (header)
+      seg(-w / 2, open.x0, 0, ROOM.h); seg(open.x1, w / 2, 0, ROOM.h); seg(open.x0, open.x1, open.h, ROOM.h);
+      box(g, open.x0 + w / 2, 0.5, 0.3, (-w / 2 + open.x0) / 2, 0.25, 0.15, '#5b4330', { cast: false });   // list dinding (kiri celah)
+      box(g, w / 2 - open.x1, 0.5, 0.3, (w / 2 + open.x1) / 2, 0.25, 0.15, '#5b4330', { cast: false });    // list dinding (kanan celah)
+      [open.x0 - 0.12, open.x1 + 0.12].forEach((px) => box(g, 0.34, open.h, 0.5, px, open.h / 2, 0.2, '#5b4330'));   // tiang kusen
+      box(g, open.x1 - open.x0 + 0.8, 0.4, 0.5, (open.x0 + open.x1) / 2, open.h + 0.2, 0.2, '#5b4330');             // palang atas kusen
+    } else {
+      seg(-w / 2, w / 2, 0, ROOM.h);
+      box(g, w, 0.5, 0.3, 0, 0.25, 0.15, '#5b4330', { cast: false });          // list dinding
+    }
     g.userData.n = new T.Vector3(Math.sin(ry), 0, Math.cos(ry));
     walls[name] = g;
     return g;
