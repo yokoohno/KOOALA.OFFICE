@@ -3,6 +3,11 @@ main = "worker.js"
 compatibility_date = "2025-01-01"
 
 # Isi ALLOWED_ORIGIN dengan alamat GitHub Pages Anda (tanpa garis miring di akhir)
+# Gemini menolak (400 "User location is not supported") bila Worker kebetulan jalan di pusat data seperti Hong Kong.
+# Placement hint memaksa Worker berjalan dekat wilayah Google di AS (didukung Gemini).
+[placement]
+region = "gcp:us-east4"
+
 [vars]
 ALLOWED_ORIGIN = "https://USERNAME.github.io"
 VAPID_SUBJECT = "mailto:EMAIL_ANDA@example.com"
