@@ -283,8 +283,182 @@
     glassWall(GLASS_X1, ROOM.z0, GLASS_X1, -3.5, 5.0);                    // ruang diskusi | area kopi
     glassWall(GLASS_X2, ROOM.z0, GLASS_X2, -2.5, 5.0);                    // meja Art Director | rak buku/lampu/lounge
     lowWall(ROOM.x0, -12, -0.5, 2.4);                                      // batas depan lounge
+    buildGameRoom(left);                                                   // ekstensi Gaming Room di luar dinding kiri
   }
 
+
+   /* ====== Gaming Room (ekstensi di luar dinding kiri, sejajar meja biliar) ====== */
+  const gaming = { ready: false, on: false, k: 0, nextDraw: 0, tablePads: [], screen: null, matOn: null, matOff: null, tex: null, cv: null, bg: null, light: null, ledMat: null };
+
+  /* DualSense versi blok: menghadap +z (lightbar di depan). Dipakai di atas meja TV dan di tangan agen yang bermain. */
+  function buildPad() {
+    const g = new T.Group(), W = '#f3f5f9', K = '#15171d';
+    box(g, 0.92, 0.12, 0.40, 0, 0.0, 0, K, { cast: false });                          // alas hitam
+    box(g, 0.94, 0.12, 0.42, 0, 0.1, 0, W, { cast: false });                          // cangkang putih
+    [-1, 1].forEach((sg) => {
+      box(g, 0.27, 0.22, 0.42, sg * 0.34, 0.03, -0.3, W, { cast: false });            // pegangan
+      box(g, 0.27, 0.09, 0.42, sg * 0.34, -0.07, -0.3, K, { cast: false });
+      box(g, 0.13, 0.07, 0.13, sg * 0.16, 0.19, -0.1, K, { cast: false });            // analog stick
+      box(g, 0.035, 0.03, 0.19, sg * 0.2, 0.17, 0.1, '#4a9bff', { cast: false, mat: basic('#4a9bff') });   // lightbar biru
+    });
+    box(g, 0.32, 0.03, 0.17, 0, 0.17, 0.1, '#2a2d38', { cast: false });               // touchpad
+    box(g, 0.2, 0.03, 0.06, -0.33, 0.17, 0.12, K, { cast: false }); box(g, 0.06, 0.03, 0.2, -0.33, 0.17, 0.12, K, { cast: false });   // d-pad
+    [['#6ec6ff', 0, 0.07], ['#ff7f9f', 0.07, 0], ['#7ee08a', 0, -0.07], ['#c68bff', -0.07, 0]].forEach((b) => box(g, 0.055, 0.03, 0.055, 0.33 + b[1], 0.17, 0.12 + b[2], b[0], { cast: false }));   // 4 tombol
+    return g;
+  }
+   
+/* wallpaper loading screen bergaya "GTA VI": langit sunset neon pink-ungu-oranye khas Vice City + matahari retro + palem + skyline.
+     Latar digambar sekali (offscreen); bar loading digambar ulang saat TV menyala. */
+  function gtaBackground(w, h) {
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d');
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const hz = h * 0.62;
+    let g = x.createLinearGradient(0, 0, 0, hz);
+    g.addColorStop(0, '#1b0642'); g.addColorStop(0.33, '#5d1aa8'); g.addColorStop(0.6, '#ff3f9a'); g.addColorStop(0.84, '#ff8a3d'); g.addColorStop(1, '#ffd36e');
+    x.fillStyle = g; x.fillRect(0, 0, w, hz);
+    x.fillStyle = 'rgba(255,255,255,.75)'; for (let i = 0; i < 46; i++) x.fillRect(rnd() * w, rnd() * hz * 0.45, 1.6, 1.6);   // bintang
+    const sx = w * 0.5, sy = hz, sr = h * 0.19;                                       // glow + matahari retro bergaris
+    g = x.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * 2.6); g.addColorStop(0, 'rgba(255,140,170,.65)'); g.addColorStop(1, 'rgba(255,140,170,0)');
+    x.fillStyle = g; x.fillRect(0, 0, w, hz);
+    const sc = document.createElement('canvas'); sc.width = sc.height = Math.round(sr * 2); const sk = sc.getContext('2d');
+    g = sk.createLinearGradient(0, 0, 0, sc.height); g.addColorStop(0, '#fff0a0'); g.addColorStop(0.5, '#ff9e4a'); g.addColorStop(1, '#ff2f86');
+    sk.fillStyle = g; sk.beginPath(); sk.arc(sr, sr, sr, 0, 7); sk.fill();
+    sk.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 6; i++) sk.fillRect(0, sr * (1.05 + i * 0.17), sc.width, 2 + i * 1.6);   // celah makin tebal ke bawah
+    x.save(); x.beginPath(); x.rect(0, 0, w, hz); x.clip(); x.drawImage(sc, sx - sr, sy - sr); x.restore();
+    x.fillStyle = '#2a0b5c';                                                          // skyline kota
+    for (let bx = 0; bx < w;) {
+      const bw = 16 + rnd() * 30, bh = h * (0.04 + rnd() * 0.16); x.fillRect(bx, hz - bh, bw, bh + 2);
+      x.fillStyle = 'rgba(255,120,200,.6)'; for (let k = 0; k < 4; k++) x.fillRect(bx + 3 + rnd() * (bw - 8), hz - bh + 4 + rnd() * (bh - 8), 2, 2.4);
+      x.fillStyle = '#2a0b5c'; bx += bw + 2 + rnd() * 4;
+    }
+    g = x.createLinearGradient(0, hz, 0, h); g.addColorStop(0, '#3b0e7a'); g.addColorStop(1, '#12042e');   // laut/aspal + pantulan matahari
+    x.fillStyle = g; x.fillRect(0, hz, w, h - hz);
+    for (let i = 0; i < 9; i++) { x.fillStyle = 'rgba(255,' + (150 - i * 8) + ',100,' + (0.55 - i * 0.05) + ')'; const rw = sr * 1.7 * (1 - i / 11), ry2 = hz + 4 + i * (h - hz) / 11; x.fillRect(sx - rw / 2, ry2, rw, 2 + i * 0.9); }
+    const palm = (px, lean, size, lw) => {                                            // siluet pohon palem
+      x.strokeStyle = '#0d0225'; x.fillStyle = '#0d0225'; x.lineCap = 'round';
+      const tx = px + lean, ty = h - size; x.lineWidth = lw; x.beginPath(); x.moveTo(px, h + 4); x.quadraticCurveTo(px + lean * 0.1, h - size * 0.55, tx, ty); x.stroke();
+      [-2.9, -2.35, -1.8, -1.25, -0.7, -0.2].forEach((a, i) => {
+        const L = size * (0.34 + (i % 2) * 0.08), ex = tx + Math.cos(a) * L, ey = ty + Math.sin(a) * L * 0.55 + L * 0.35;
+        x.lineWidth = lw * 0.7; x.beginPath(); x.moveTo(tx, ty); x.quadraticCurveTo(tx + Math.cos(a) * L * 0.55, ty + Math.sin(a) * L * 0.75 - L * 0.1, ex, ey); x.stroke();
+      });
+    };
+palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, -18, h * 0.82, 9); palm(w * 0.83, 12, h * 0.48, 6);
+    g = x.createRadialGradient(w / 2, h / 2, h * 0.35, w / 2, h / 2, h * 0.95); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(10,0,30,.55)');   // vinyet
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    x.textAlign = 'center'; x.textBaseline = 'middle';                                // logo teks
+    if ('letterSpacing' in x) x.letterSpacing = Math.round(h * 0.012) + 'px';
+    x.font = '900 ' + Math.round(h * 0.07) + 'px "Arial Black", Impact, system-ui, sans-serif';
+    x.shadowColor = 'rgba(255,60,150,.95)'; x.shadowBlur = 16; x.fillStyle = '#ffffff'; x.fillText('GRAND THEFT AUTO', w / 2, h * 0.1);
+    if ('letterSpacing' in x) x.letterSpacing = '0px';
+    x.font = 'italic 900 ' + Math.round(h * 0.34) + 'px "Arial Black", Impact, system-ui, sans-serif';
+    g = x.createLinearGradient(0, h * 0.13, 0, h * 0.5); g.addColorStop(0, '#ffb347'); g.addColorStop(0.55, '#ff5fa8'); g.addColorStop(1, '#ff2f86');
+    x.shadowColor = 'rgba(255,80,160,.9)'; x.shadowBlur = 26; x.lineJoin = 'round'; x.lineWidth = h * 0.014; x.strokeStyle = '#ffffff'; x.strokeText('VI', w / 2, h * 0.33);
+    x.shadowBlur = 0; x.fillStyle = g; x.fillText('VI', w / 2, h * 0.33);
+    return cv;
+  }
+   function drawGtaScreen(t) {                          // latar statis + bar loading yang berjalan
+    const G = gaming, x = G.cv.getContext('2d'), w = G.cv.width, h = G.cv.height;
+    x.drawImage(G.bg, 0, 0);
+    const bx = w * 0.2, bw = w * 0.6, by = h * 0.92, p = (t * 0.1 + 0.07) % 1;
+    x.fillStyle = 'rgba(10,0,30,.55)'; rr(x, bx, by, bw, 10, 5); x.fill();
+    const g = x.createLinearGradient(bx, 0, bx + bw, 0); g.addColorStop(0, '#ffb347'); g.addColorStop(1, '#ff2f86');
+    x.fillStyle = g; rr(x, bx, by, Math.max(10, bw * p), 10, 5); x.fill();
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.font = '700 ' + Math.round(h * 0.034) + 'px system-ui, sans-serif'; x.fillStyle = 'rgba(255,255,255,.9)';
+    x.fillText('LOADING' + '...'.slice(0, 1 + Math.floor(t * 2) % 3), bx, by - 8);
+    G.tex.needsUpdate = true;
+  }
+   
+    function buildGameRoom(leftWall) {
+    const cx = (GAME.x0 + GAME.x1) / 2, W = GAME.x1 - GAME.x0, D = GAME.z1 - GAME.z0, G = gaming;
+    // lantai karpet gelap bergaya ubin
+    const ct = canvasTex(256, 256, (x, w, h) => {
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { x.fillStyle = (i + j) % 2 ? '#2a2355' : '#30286a'; x.fillRect(i * 32, j * 32, 32, 32); }
+      x.strokeStyle = 'rgba(138,92,255,.35)'; x.lineWidth = 2; x.strokeRect(1, 1, w - 2, h - 2);
+    });
+    ct.tex.wrapS = ct.tex.wrapT = T.RepeatWrapping; ct.tex.repeat.set(W / 4, D / 4);
+    const fl = new T.Mesh(new T.PlaneGeometry(W, D), new T.MeshLambertMaterial({ map: ct.tex })); fl.rotation.x = -Math.PI / 2; fl.position.set(cx, 0, GCZ); fl.receiveShadow = true; scene.add(fl);
+    box(null, 0.5, 0.04, DOOR.z1 - DOOR.z0, ROOM.x0, 0.02, (DOOR.z0 + DOOR.z1) / 2, '#5b4330', { cast: false });   // ambang pintu
+    // dinding ekstensi (dinding kanan = dinding kiri ruang utama yang berpintu)
+    const gl = wallGroup('gleft', GAME.x0, GCZ, Math.PI / 2, D, '#3a3560');
+    const gb = wallGroup('gback', cx, GAME.z0, 0, W, '#352f58');
+    wallGroup('gfront', cx, GAME.z1, Math.PI, W, '#3a3560');
+    box(gl, D - 0.6, 0.1, 0.07, 0, 0.8, 0.05, '#ff4fa3', { cast: false, mat: basic('#ff4fa3') });      // LED strip pink (dinding TV)
+    box(gb, W - 0.6, 0.1, 0.07, 0, 0.8, 0.05, '#6a5cff', { cast: false, mat: basic('#7a6cff') });      // LED strip ungu (dinding belakang)
+    box(gl, D - 0.6, 0.1, 0.07, 0, 7.6, 0.05, '#4cc9f0', { cast: false, mat: basic('#4cc9f0') });      // LED strip cyan di atas TV
+    // papan neon + poster
+    const neon = (text, w, h, c1, c2) => canvasTex(w, h, (x, cw, ch) => {
+      x.clearRect(0, 0, cw, ch); x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '900 ' + Math.round(ch * 0.55) + 'px "Arial Black", Impact, system-ui, sans-serif';
+      x.shadowColor = c1; x.shadowBlur = 24; x.lineWidth = 6; x.strokeStyle = c1; x.strokeText(text, cw / 2, ch / 2); x.shadowBlur = 8; x.fillStyle = c2; x.fillText(text, cw / 2, ch / 2);
+    }).tex;
+    const sign = new T.Mesh(new T.PlaneGeometry(6.4, 1.6), new T.MeshBasicMaterial({ map: neon('GAMING ROOM', 640, 160, '#ff3f9a', '#ffe6f3'), transparent: true })); sign.position.set(0, 7.0, 0.08); gb.add(sign);
+    const dsign = new T.Mesh(new T.PlaneGeometry(3.8, 0.95), new T.MeshBasicMaterial({ map: neon('GAMING ROOM', 640, 160, '#ff3f9a', '#ffe6f3'), transparent: true }));
+    dsign.position.set(-(((DOOR.z0 + DOOR.z1) / 2) - CZ), DOOR.h + 1.25, 0.22); leftWall.add(dsign);       // papan di atas pintu (terlihat dari ruang utama)
+    [[-4.4, '#ff4fa3', '#ffb347', 'PLAYER 1'], [4.4, '#4cc9f0', '#7a6cff', 'PLAYER 2']].forEach((po) => {
+      const t = canvasTex(256, 340, (x, w, h) => {
+        const gr = x.createLinearGradient(0, 0, w, h); gr.addColorStop(0, po[1]); gr.addColorStop(1, po[2]); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+        x.fillStyle = 'rgba(255,255,255,.92)'; drawIcon(x, 'pad', w / 2, h * 0.42, 70, '#ffffff');
+        x.font = '900 34px "Arial Black", Impact, system-ui, sans-serif'; x.textAlign = 'center'; x.fillStyle = '#ffffff'; x.fillText(po[3], w / 2, h * 0.82);
+      }).tex;
+      box(gb, 2.5, 3.3, 0.14, po[0], 4.9, 0.08, '#14101f'); const pl = new T.Mesh(new T.PlaneGeometry(2.2, 3.0), new T.MeshBasicMaterial({ map: t })); pl.position.set(po[0], 4.9, 0.17); gb.add(pl);
+    });
+
+       // karpet di area sofa + TV
+    box(null, 7.0, 0.05, 8.0, -27.0, 0.03, GTV.z, '#4a3d9a', { cast: false }); box(null, 6.2, 0.06, 7.2, -27.0, 0.05, GTV.z, '#5b4cb5', { cast: false });
+    [-3.6, 3.6].forEach((o) => box(null, 6.2, 0.07, 0.1, -27.0, 0.06, GTV.z + o, '#ff4fa3', { cast: false, mat: basic('#ff4fa3') }));
+
+    // meja TV (menempel dinding kiri), TV 60", PS5 + 2 DualSense
+    const cons = new T.Group(); cons.position.set(GTV.x, 0, 7.4); scene.add(cons);
+    box(cons, 1.7, 1.4, 8.8, 0, 0.7, 0, '#2e2540'); box(cons, 1.82, 0.16, 8.92, 0, 1.48, 0, '#1b1530');
+    for (let i = 0; i < 4; i++) { box(cons, 0.06, 1.0, 2.0, 0.88, 0.75, -3.3 + i * 2.2, '#3d3158'); box(cons, 0.08, 0.32, 0.08, 0.93, 0.95, -3.3 + i * 2.2 + 0.8, '#c9ced8', { cast: false }); }
+    box(cons, 0.05, 0.06, 8.6, 0.87, 0.1, 0, '#8a5cff', { cast: false, mat: basic('#8a5cff') });          // underglow
+    const tv = new T.Group(); tv.position.set(GTV.x + 0.1, 1.56, GTV.z); tv.rotation.y = Math.PI / 2; scene.add(tv);      // depan TV → +x (ke dalam ruangan)
+    box(tv, 1.6, 0.1, 0.8, 0, 0.05, 0, '#14111c'); box(tv, 0.35, 0.5, 0.25, 0, 0.35, 0, '#14111c');
+    box(tv, 5.0, 2.9, 0.22, 0, 2.05, 0, '#0d0b14');                                                       // bingkai TV 60" (layar 4.8 × 2.7, 16:9)
+    G.cv = document.createElement('canvas'); G.cv.width = 768; G.cv.height = 432;
+    G.bg = gtaBackground(768, 432); G.tex = new T.CanvasTexture(G.cv); G.tex.anisotropy = 4;
+    G.matOn = new T.MeshBasicMaterial({ map: G.tex }); G.matOff = new T.MeshBasicMaterial({ color: '#06070b' });
+    G.screen = new T.Mesh(new T.PlaneGeometry(4.8, 2.7), G.matOff); G.screen.position.set(0, 2.05, 0.12); tv.add(G.screen);
+    const spot = new T.Mesh(new T.PlaneGeometry(4.8, 2.7), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.05, depthWrite: false })); spot.position.set(0, 2.05, 0.125); spot.scale.set(1, 0.35, 1); spot.rotation.z = 0.35; tv.add(spot);   // kilau tipis kaca
+    const ps = new T.Group(); ps.position.set(GTV.x + 0.1, 1.56, 9.75); scene.add(ps);                      // PS5 berdiri, depan → +x
+    G.ledMat = basic('#1a3f9e');
+    box(ps, 1.0, 0.1, 0.8, 0, 0.05, 0, '#14111c');
+    box(ps, 0.9, 1.5, 0.38, 0, 0.85, 0, '#0e0f14');                                                         // inti hitam
+    [-1, 1].forEach((sg) => { box(ps, 0.96, 1.56, 0.16, 0, 0.88, sg * 0.27, '#f3f5f9'); box(ps, 0.03, 1.3, 0.04, 0.47, 0.88, sg * 0.14, '#2f6dff', { cast: false, mat: G.ledMat }); });   // cangkang putih + lampu biru tipis
+    box(ps, 0.04, 0.08, 0.08, 0.47, 0.35, 0, '#c9ced8', { cast: false });
+    [[10.65, 0.18], [11.35, -0.12]].forEach((pz) => { const pd = buildPad(); pd.position.set(GTV.x + 0.15, 1.68, pz[0]); pd.rotation.y = pz[1]; scene.add(pd); G.tablePads.push(pd); });   // 2 stick di atas meja
+
+    // sofa 2-seater menghadap TV (sama dengan sofa lounge, diputar 180°, warna ungu)
+    const sofa = new T.Group(); sofa.position.set(GSOFA.x, 0, GSOFA.z); sofa.rotation.y = Math.PI; scene.add(sofa);
+    box(sofa, 2.2, 0.8, 5.4, 0, 0.4, 0, '#4a3f8f'); box(sofa, 0.7, 1.9, 5.4, -0.75, 1.55, 0, '#3f3580');
+    box(sofa, 2.2, 1.5, 0.6, 0, 1.0, -2.7, '#3f3580'); box(sofa, 2.2, 1.5, 0.6, 0, 1.0, 2.7, '#3f3580');
+    box(sofa, 1.5, 0.28, 2.3, 0.3, 0.94, -1.35, '#6a5cc7'); box(sofa, 1.5, 0.28, 2.3, 0.3, 0.94, 1.35, '#6a5cc7');
+    box(sofa, 0.5, 0.9, 0.9, -0.2, 1.7, -1.8, '#ff4fa3'); box(sofa, 0.5, 0.9, 0.9, -0.2, 1.7, 1.9, '#4cc9f0');
+
+    // cahaya TV (pink-ungu) + lampu ruangan untuk malam hari
+    G.light = new T.PointLight(0xff5fb0, 0, 16, 1.4); G.light.position.set(GTV.x + 2.4, 3.8, GTV.z); scene.add(G.light);
+    addLamp(-25.8, 8.5, 7.3, 0xd9c8ff, 30, 0.9);
+    G.ready = true;
+  }
+   /* dipanggil tiap frame: TV menyala bila ada ≥1 agen duduk bermain; controller kembali ke meja saat kursinya kosong */
+  function updateGaming(t, dt) {
+    const G = gaming; if (!G.ready) return;
+    const seated = [null, null];
+    KO.TEAM.forEach((e) => { const c = chars[e.id]; if (c && c.loc.kind === 'slot' && c.loc.type === 'game' && !c.path.length) seated[c.loc.idx] = c; });
+    G.tablePads.forEach((pd, i) => { pd.visible = !seated[i]; });
+    const on = !!(seated[0] || seated[1]);
+    G.on = on;
+    G.k += ((on ? 1 : 0) - G.k) * Math.min(1, dt * 4);
+    if (!on && G.k < 0.03) G.k = 0;
+    G.screen.material = G.k > 0 ? G.matOn : G.matOff;
+    if (G.k > 0) {
+      const v = 0.12 + 0.88 * G.k; G.matOn.color.setRGB(v, v, v);                        // fade-in/out saat menyala/mati
+      if (t >= G.nextDraw) { drawGtaScreen(t); G.nextDraw = t + 0.12; }
+    }
+    G.light.intensity = G.k * 1.3;
+    G.ledMat.color.set(on ? '#59a6ff' : '#1a3f9e');
+  }
+   
   /* ====== uap (kopi) ====== */
   let steamTex = null;
   function steamTexture() {
