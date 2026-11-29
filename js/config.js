@@ -49,8 +49,8 @@
   ];
   /* Integrasi n8n AI Agent: hanya karyawan di daftar ini yang dikirim ke n8n (yang lain tetap lewat provider biasa) */
   KO.N8N = {
-    agents: [],   // kosong = Lennon TIDAK memakai n8n (pakai API terpasang, mis. Gemini + Google Search). Isi ['lennon'] untuk mengaktifkan n8n lagi.
-    url: 'https://kooala.app.n8n.cloud/agent-webhook/QH8z9n5UqjIHf0Cm/responses',
+    agents: ['Lennon'],   // kosong = Lennon TIDAK memakai n8n (pakai API terpasang, mis. Gemini + Google Search). Isi ['lennon'] untuk mengaktifkan n8n lagi.
+    url: 'https://kooala.app.n8n.cloud/webhook/e286f4f8-1106-4d07-9b79-80e8ff044401',
     timeoutMs: 150000
   };
   KO.byId = (id) => KO.TEAM.find((e) => e.id === id);
