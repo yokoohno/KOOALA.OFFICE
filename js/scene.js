@@ -35,6 +35,12 @@
   const WATER = { x: PANTRY.x - 3.7, z: ROOM.z0 + 0.95 };      // dispenser galon (di kiri mesin kopi)
   const BOARD_Z = ROOM.z0 + 1.6;                 // berdiri di depan papan tugas ruang meeting (dinding belakang x 15.8)
   const SOFA = { x: -18.3, z: -4.2 };            // sofa menempel dinding kiri, menghadap +x
+ /* Gaming Room: ekstensi di LUAR dinding kiri, sejajar meja biliar. Ukuran = lounge (x −20…−8.4 → 11.6 · z −12…−0.5 → 11.5). */
+  const GAME = { x0: ROOM.x0 - 11.6, x1: ROOM.x0, z0: 1.5, z1: 13.0 };
+  const GCZ = (GAME.z0 + GAME.z1) / 2;
+  const DOOR = { z0: 2.9, z1: 6.1, h: 5.6 };     // celah pintu di dinding kiri (di atas rak tongkat biliar yang menempati z 6.35–8.65)
+  const GTV = { x: GAME.x0 + 1.0, z: 6.6 };      // meja TV menempel dinding kiri Gaming Room; TV & sofa dipusatkan di z ini
+  const GSOFA = { x: -25.9, z: GTV.z };          // sofa 2-seater menghadap −x (ke TV)  
   const GLASS_X1 = 11.4, GLASS_X2 = -8.4;        // sekat kaca: meeting|kopi dan Art Director|lounge
   const CLOTH_Y = 1.55;
   const CHAIR_COLOR = '#5a6272';                 // abu-abu slate sedang-gelap untuk semua kursi
