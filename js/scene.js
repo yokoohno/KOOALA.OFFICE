@@ -1019,7 +1019,16 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
         line(-2.5, -3.5, -2.5, -6); line(0.5, -3.5, 0.5, -6.5); break;
       case 'ball':
         x.beginPath(); x.arc(0, 0, 7.5 * u, 0, 7); x.stroke(); x.beginPath(); x.arc(0, 0, 3 * u, 0, 7); x.fill(); break;
+     case 'pad':    // gamepad
+        rr(x, -8.5 * u, -4.5 * u, 17 * u, 10 * u, 4.5 * u); x.stroke(); line(-4.6, -1.2, -4.6, 2.8); line(-6.6, 0.8, -2.6, 0.8);
+        [[4, -0.6], [6, 1.4]].forEach((pp) => { x.beginPath(); x.arc(pp[0] * u, pp[1] * u, 0.95 * u, 0, 7); x.fill(); }); break;
       case 'chat':
+        rr(x, -8 * u, -6.5 * u, 16 * u, 11 * u, 3 * u); x.stroke(); line(-3, 4.5, -4.5, 8); line(-4.5, 8, 0, 4.5);
+        [-3.5, 0, 3.5].forEach((dx) => { x.beginPath(); x.arc(dx * u, -1 * u, 0.9 * u, 0, 7); x.fill(); }); break;
+      default: // zzz
+        x.font = '800 ' + Math.round(r * 1.5) + 'px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('Zz', 0, 1 * u);
+    }
+       case 'chat':
         rr(x, -8 * u, -6.5 * u, 16 * u, 11 * u, 3 * u); x.stroke(); line(-3, 4.5, -4.5, 8); line(-4.5, 8, 0, 4.5);
         [-3.5, 0, 3.5].forEach((dx) => { x.beginPath(); x.arc(dx * u, -1 * u, 0.9 * u, 0, 7); x.fill(); }); break;
       default: // zzz
