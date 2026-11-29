@@ -1,6 +1,6 @@
 /* Service worker sederhana: app shell cache-first, three.js & font runtime-cache.
    Panggilan API (POST / domain lain selain CDN & font) TIDAK pernah di-cache. */
-const VERSION = 'kooala-office-v18';
+const VERSION = 'kooala-office-v21';
 const SHELL = [
   './', './index.html', './manifest.json',
   './css/style.css',

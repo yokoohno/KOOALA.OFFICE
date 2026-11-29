@@ -26,6 +26,8 @@ const OFFICIAL_RE = /(^|\.)prudentialsyariah\.co\.id$/i;
 const TZ = 'Asia/Jakarta';
 const MAX_BODY = 1.5 * 1024 * 1024;     // gambar referensi (base64) ikut masuk
 const MAX_OUT_TOKENS = 8192;
+const DEFAULT_OUT_TOKENS = 1024;      // bila klien tak mengirim batas output → hemat token
+const LIM = { contents: 8, part: 12000, total: 60000, system: 20000 };   // pertahanan kedua terhadap 413/pembengkakan konteks
 
 /* ---------- util umum ---------- */
 function cors(request, env) {
@@ -91,11 +93,24 @@ async function peek(env, key) {
 const ALLOWED_TOOLS = ['googleSearch', 'urlContext'];
 function hostOf(u) { try { return new URL(u).hostname; } catch (e) { return ''; } }
 
+function trimGemini(body) {                                          // klien sudah memangkas; ini jaring pengaman bila ada klien lama/bug
+  const clip = (s, n) => (typeof s === 'string' && s.length > n ? s.slice(0, n - 1) + '…' : s);
+  if (Array.isArray(body.contents) && body.contents.length > LIM.contents) body.contents = body.contents.slice(-LIM.contents);
+  while (body.contents.length > 1 && body.contents[0].role !== 'user') body.contents.shift();
+  body.contents.forEach((c) => (c.parts || []).forEach((p) => { if (typeof p.text === 'string') p.text = clip(p.text, LIM.part); }));
+  const sp = body.systemInstruction && body.systemInstruction.parts && body.systemInstruction.parts[0];
+  if (sp && typeof sp.text === 'string') sp.text = clip(sp.text, LIM.system);
+}
+function textSize(body) {
+  let n = 0; [].concat(body.contents || []).forEach((c) => (c.parts || []).forEach((p) => { if (typeof p.text === 'string') n += p.text.length; }));
+  const sp = body.systemInstruction && body.systemInstruction.parts && body.systemInstruction.parts[0]; if (sp && sp.text) n += sp.text.length;
+  return n;
+}
 function prepareGemini(body) {
   const meta = body._office || {}; delete body._office;
   if (Array.isArray(body.tools)) body.tools = body.tools.filter((t) => t && ALLOWED_TOOLS.some((k) => k in t));
   body.generationConfig = Object.assign({}, body.generationConfig);
-  if (body.generationConfig.maxOutputTokens) body.generationConfig.maxOutputTokens = Math.min(Number(body.generationConfig.maxOutputTokens) || 2048, MAX_OUT_TOKENS);
+  body.generationConfig.maxOutputTokens = Math.min(Number(body.generationConfig.maxOutputTokens) || DEFAULT_OUT_TOKENS, MAX_OUT_TOKENS);
   if (meta.agent === 'bhola') {
     // Google Search grounding tidak bisa dibatasi ke satu domain lewat API → paksa lewat instruksi site: + saring sumber setelahnya
     const lastUser = [].concat(body.contents || []).reverse().find((c) => c.role === 'user');
@@ -128,6 +143,8 @@ async function handleGemini(request, env, model) {
   if (!/^gemini-[a-z0-9.\-]+$/i.test(model)) return err(request, env, 'Nama model tidak valid (harus diawali "gemini-").', 400);
   let body; try { body = await request.json(); } catch (e) { return err(request, env, 'Body harus JSON yang valid.', 400); }
   if (!body || !Array.isArray(body.contents) || !body.contents.length) return err(request, env, 'contents wajib berupa array yang tidak kosong.', 400);
+  trimGemini(body);
+  if (textSize(body) > LIM.total) return err(request, env, 'Permintaan terlalu besar (413). Persingkat pesan/lampiran lalu kirim ulang — tidak dicoba ulang otomatis.', 413);
   const meta = prepareGemini(body);
   const res = await fetch(GEMINI_BASE + '/' + model + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body: JSON.stringify(body) });
   const text = await res.text();
