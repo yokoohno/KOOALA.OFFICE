@@ -11,6 +11,9 @@
   /* kunci typing = "kanal|idKaryawan" supaya indikator "mengetik" muncul di kanal yang benar */
   function setTyping(ch, id, v) { const k = ch + '|' + id; if (v) KO.run.typing[k] = true; else delete KO.run.typing[k]; KO.bus.emit('status'); }
   KO.isReplying = (id) => Object.keys(KO.run.typing).some((k) => k.endsWith('|' + id));
+  /* cegah kirim ganda (double tap / double submit): teks sama di channel yang sama dalam 2,5 detik diabaikan */
+  const lastSend = {};
+  function isDup(ch, text) { const n = Date.now(), l = lastSend[ch]; lastSend[ch] = { t: n, text }; return !!(l && l.text === text && n - l.t < 2500); }
   function enqueue(ch, fn) {
     chains[ch] = (chains[ch] || Promise.resolve()).then(fn, fn);
     return chains[ch];
@@ -188,6 +191,7 @@
 
     sendPrivate(empId, text) {
       text = (text || '').trim(); if (!text) return;
+      if (isDup(empId, text)) return;
       const emp = KO.byId(empId);
       store().addMsg(empId, 'boss', text);
       if (empId === 'mili' && KO.reminders && KO.reminders.tryAck(text)) return;   // "OK" / "Terima kasih info nya" → reminder ditandai dibaca (tanpa memanggil AI)
@@ -200,6 +204,7 @@
 
     sendGroup(text) {
       text = (text || '').trim(); if (!text) return;
+      if (isDup('group', text)) return;
       store().addMsg('group', 'boss', text);
       const cmd = commandIntent(text);
       if (cmd) {
@@ -277,11 +282,13 @@
         if (!task) break;
         const emp = KO.byId(empId);
         KO.run.working[empId] = task.id;
+        let halt = false;                                                        // 429/413 → berhenti, task lain tetap antre (tidak ditembakkan beruntun)
         store().patchTask(task.id, { status: 'working', startedAt: Date.now() });
         KO.bus.emit('status');
         try {
           const attach = task.attachId ? store().state.works.find((w) => w.id === task.attachId) : null;
           const res = await KO.ai.complete(KO.ai.taskRequest(emp, task, attach));
+          if (res.stop) halt = true;
           const parsed = KO.ai.parseDeliverable(task.kind, res.text);
           if (res.error) parsed.body = '⚠ Alasan fallback simulasi: ' + res.error + '\n\n' + parsed.body;
           else if (res.notice) parsed.body = 'ℹ ' + res.notice + '\n\n' + parsed.body;
@@ -297,12 +304,15 @@
           store().patchTask(task.id, { status: 'done', workId: work.id, simulated: !!res.simulated, error: res.error || null });
           KO.bus.emit('taskdone', { task, work, error: res.error });
         } catch (err) {
-          store().patchTask(task.id, { status: 'failed', error: KO.ai.humanize(err) });
-          KO.bus.emit('taskfail', { task, error: KO.ai.humanize(err) });
+          if (err && (err.code === 'rate' || err.code === 'toolarge')) halt = true;
+          const em = KO.ai.humanize(err) + (halt ? ' (Task lain yang antre ditahan; tekan ↻ Coba lagi setelah beberapa saat.)' : '');
+          store().patchTask(task.id, { status: 'failed', error: em });
+          KO.bus.emit('taskfail', { task, error: em });
         } finally {
           delete KO.run.working[empId];
           KO.bus.emit('status');
         }
+        if (halt) break;
       }
     }
   };

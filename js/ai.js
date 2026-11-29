@@ -13,7 +13,8 @@
     const p = KO.PRESETS.find((x) => x.id === s.provider) || KO.PRESETS[0];
     if (p.proxy) {      // Gemini lewat Cloudflare Worker: key tidak ada di browser; yang dikirim hanya PIN Kantor
       const base = (KO.proxy ? KO.proxy.base() : '');
-      return { type: p.type, preset: p, proxy: true, url: base ? base + '/gemini' : '', model: (s.model || p.model || '').trim(), taskModel: (s.taskModel || p.taskModel || '').trim(), key: '' };
+      const gem = (v, d) => { v = String(v || '').trim(); return /^gemini-[a-z0-9.\-]+$/i.test(v) ? v : d; };   // lewat Worker hanya model gemini-*; nama model provider lain (mis. qwen/Groq) diabaikan → default preset
+      return { type: p.type, preset: p, proxy: true, url: base ? base + '/gemini' : '', model: gem(s.model, p.model), taskModel: gem(s.taskModel, p.taskModel), key: '' };
     }
     return { type: p.type, preset: p, url: (s.url || p.url || '').trim(), model: (s.model || p.model || '').trim(), key: (s.key || '').trim() };
   }
@@ -35,6 +36,43 @@
     if (!cfg.model) return 'Nama model belum diisi.';
     if (!cfg.key) return 'API key belum diisi.';
     return null;
+  }
+
+  /* ---------- GERBANG PANGGILAN: satu panggilan API pada satu waktu, jeda antar-panggilan, cooldown setelah 429, tanpa auto-retry ---------- */
+  const GATE = { chain: Promise.resolve(), waiting: 0, active: false, last: 0, cooldownUntil: 0, gapMs: 2500 };
+  const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+  function setCooldown(sec) { GATE.cooldownUntil = Math.max(GATE.cooldownUntil, Date.now() + sec * 1000); }
+  function cooldownLeft() { return Math.max(0, Math.ceil((GATE.cooldownUntil - Date.now()) / 1000)); }
+  function cooldownError() { return new AIError('rate', 'Batas permintaan/kuota API sedang penuh (429). Aplikasi TIDAK mengulang otomatis — tunggu ±' + cooldownLeft() + ' detik, lalu kirim ulang.'); }
+  function isBusy() { return GATE.active || GATE.waiting > 0; }
+  function gated(fn) {
+    if (cooldownLeft() > 0) return Promise.reject(cooldownError());
+    GATE.waiting++;
+    const run = GATE.chain.then(async () => {
+      try {
+        if (cooldownLeft() > 0) throw cooldownError();                       // kena 429 saat antre → jangan tembak lagi
+        const wait = GATE.last + GATE.gapMs - Date.now(); if (wait > 0) await sleepMs(wait);
+        GATE.active = true;
+        return await fn();
+      } finally { GATE.active = false; GATE.waiting--; GATE.last = Date.now(); if (KO.bus) KO.bus.emit('status'); }
+    });
+    GATE.chain = run.catch(() => {});
+    return run;
+  }
+
+  /* ---------- pemangkasan konteks (cegah 413) ---------- */
+  const CAP = { keep: 6, msg: 1200, groupLine: 450, taskText: 4000, attach: 6000, chatTotal: 16000, taskTotal: 40000, dedupMs: 2500 };
+  function clip(s, n) { s = String(s == null ? '' : s); return s.length <= n ? s : s.slice(0, n - 1).trimEnd() + '…'; }
+  function trimContents(msgs, keep, per) { return (msgs || []).slice(-(keep || CAP.keep)).map((m) => ({ role: m.role, content: clip(m.content, per || CAP.msg) })); }
+  /* penjaga terakhir sebelum kirim: total karakter (system + pesan) tidak boleh melewati batas */
+  function guardSize(req) {
+    const cap = req.kind === 'task' ? CAP.taskTotal : CAP.chatTotal;
+    let sys = req.system || '', msgs = (req.messages || []).slice();
+    const size = () => sys.length + msgs.reduce((n, m) => n + String(m.content).length, 0);
+    while (size() > cap && msgs.length > 1) msgs.shift();
+    if (size() > cap && msgs.length) { const m = msgs[msgs.length - 1], over = size() - cap; msgs[msgs.length - 1] = { role: m.role, content: clip(m.content, Math.max(800, String(m.content).length - over)) }; }
+    if (size() > cap) sys = clip(sys, Math.max(2000, cap - msgs.reduce((n, m) => n + String(m.content).length, 0)));
+    return Object.assign({}, req, { system: sys, messages: normalize(msgs) });
   }
 
   /* ---------- util pesan ---------- */
@@ -95,42 +133,48 @@
     });
     return 'STATUS TASK TIM (data aplikasi saat ini; deadline belum dicatat di aplikasi):\n' + (tasks.length ? rows.join('\n') : 'Belum ada task sama sekali.');
   }
-  function systemFor(emp) {
+  const rosterShort = () => KO.TEAM.map((e) => e.name + ' (' + e.role + ')').join('; ');
+  /* o.lite = chat/group (prompt inti saja); o.query = teks yang dipakai memilih potongan Data Tim yang relevan */
+  function systemFor(emp, o) {
+    o = o || {};
     const web = emp.id === 'bhola' ? (webForBhola() ? 'AKSES WEB AKTIF: kamu bisa mencari di domain resmi prudentialsyariah.co.id (hasil disaring ke sumber resmi). Selalu tampilkan sumber; bila tidak ada sumber resmi, katakan terus terang.' : 'AKSES WEB TIDAK AKTIF saat ini (butuh preset "Gemini via Cloudflare Worker"): jawab hanya dari pustaka internal "Data Tim", dan katakan bila informasi tidak ada.') : null;
-    return [KO.DOCS.base, KO.rosterText(), KO.DOCS.roles[emp.id], KO.DOCS.persona[emp.id], web, KO.data ? KO.data.contextFor(emp.id) : null,
+    const bh = emp.id === 'bhola';                                         // Bhola: prompt ringkas (tanpa blok visual/maskot/roster panjang), baik chat maupun task
+    const ctx = KO.data ? KO.data.contextFor(emp.id, { query: o.query || '', budget: o.lite ? 4000 : 10000, rows: o.lite ? 30 : 80 }) : null;
+    return [bh ? KO.PROMPT_BHOLA : o.lite ? KO.PROMPT_LITE : KO.DOCS.base,
+      bh ? null : (o.lite ? 'TIM: ' + rosterShort() : KO.rosterText()), bh ? null : KO.DOCS.roles[emp.id], bh ? null : KO.DOCS.persona[emp.id], web, ctx,
       emp.id === 'mili' ? teamStatus() : null, emp.id === 'mili' && KO.reminders ? KO.reminders.contextFor('mili') : null, timeContext()].filter(Boolean).join('\n\n');
   }
-  function chatSystem(emp, group) {
+  function chatSystem(emp, group, query) {
     const extra = group
       ? 'Ini GROUP CHAT tim (' + KO.TEAM.map((e) => e.name).join(', ') + ', dan Bos). Kamu membalas HANYA sebagai ' + emp.name + '. Jangan mengulang jawaban rekan lain; tambahkan sudut pandang perananmu.'
       : 'Ini chat pribadi antara Bos dan ' + emp.name + '.';
-    return systemFor(emp) + '\n\n' + extra +
+    return systemFor(emp, { lite: true, query }) + '\n\n' + extra +
       '\nBalas singkat (1–4 kalimat), teks biasa tanpa markdown berat, ikuti bahasa Bos (Indonesia kasual atau Inggris). Jangan awali dengan namamu sendiri. Jika Bos butuh hasil panjang (ide/naskah/produksi/QC), sarankan memakai tab Task.';
   }
 
   /* ---------- builder request ---------- */
   function chatRequest(emp, history) {
-    const msgs = history.filter((m) => m.from === 'boss' || m.from === emp.id).slice(-12)
-      .map((m) => ({ role: m.from === 'boss' ? 'user' : 'assistant', content: m.text }));
+    const msgs = trimContents(history.filter((m) => m.from === 'boss' || m.from === emp.id)
+      .map((m) => ({ role: m.from === 'boss' ? 'user' : 'assistant', content: m.text })), CAP.keep, CAP.msg);       // maks 6 pesan terakhir, ≤1200 karakter per pesan
     const last = [...history].reverse().find((m) => m.from === 'boss');
-    return { emp: emp.id, kind: 'chat', system: chatSystem(emp, false), messages: normalize(msgs), maxTokens: 700, sim: () => simChat(emp, last ? last.text : '') };
+    return { emp: emp.id, kind: 'chat', system: chatSystem(emp, false, last ? last.text : ''), messages: normalize(msgs), maxTokens: 900, sim: () => simChat(emp, last ? last.text : '') };
   }
   function groupRequest(emp, history) {
-    const recent = history.filter((m) => m.from !== 'sys').slice(-14);
-    const lines = recent.map((m) => (m.from === 'boss' ? 'Bos' : (KO.byId(m.from) || { name: m.from }).name) + ': ' + m.text).join('\n');
+    const recent = history.filter((m) => m.from !== 'sys').slice(-CAP.keep);
+    const lines = recent.map((m) => (m.from === 'boss' ? 'Bos' : (KO.byId(m.from) || { name: m.from }).name) + ': ' + clip(m.text, CAP.groupLine)).join('\n');
     const content = 'Obrolan grup terakhir:\n' + lines + '\n\nGiliranmu: balas pesan Bos terakhir sebagai ' + emp.name + ' (' + emp.role + ').';
     const last = [...recent].reverse().find((m) => m.from === 'boss');
-    return { emp: emp.id, kind: 'group', system: chatSystem(emp, true), messages: [{ role: 'user', content }], maxTokens: 700, sim: () => simChat(emp, last ? last.text : '') };
+    return { emp: emp.id, kind: 'group', system: chatSystem(emp, true, last ? last.text : ''), messages: [{ role: 'user', content }], maxTokens: 900, sim: () => simChat(emp, last ? last.text : '') };
   }
   function taskRequest(emp, task, attach) {
     const kindHelp = KO.DOCS.kinds[task.kind] || '';
-    const att = attach ? '\n\nMATERI LAMPIRAN (hasil sebelumnya dari ' + (KO.byId(attach.emp) || {}).name + ' — ' + attach.title + '):\n"""\n' + attach.body + '\n"""' : '';
+    const att = attach ? '\n\nMATERI LAMPIRAN (hasil sebelumnya dari ' + (KO.byId(attach.emp) || {}).name + ' — ' + attach.title + '):\n"""\n' + clip(attach.body, CAP.attach) + '\n"""' : '';
     const trendHint = task.kind === 'idea' ? '\nCari/verifikasi tren HARI INI / MINGGU INI (lihat KONTEKS WAKTU) bila Bos meminta ide viral/tren; ikuti aturan anti-halusinasi.' : '';
     const fmt = task.kind === 'comic' ? 'Format produksi: Komik 4–5 panel (karakter mili / @kooala.inc).'
       : task.kind === 'video' ? 'Format produksi: Konten Video.' : '';
-    const content = 'TASK DARI BOS:\n"""\n' + task.text + '\n"""' + att + '\n\n' + fmt + '\n' + kindHelp + trendHint +
+    const content = 'TASK DARI BOS:\n"""\n' + clip(task.text, CAP.taskText) + '\n"""' + att + '\n\n' + fmt + '\n' + kindHelp + trendHint +
       '\n\nKerjakan sekarang. Tulis hasilnya langsung (bukan percakapan), dalam Bahasa Indonesia kasual sesuai STYLE.md kecuali task meminta lain. Baris pertama harus "JUDUL: ...". Ingat: jangan mengarang fakta/angka/sumber.';
-    return { emp: emp.id, kind: 'task', system: systemFor(emp), messages: [{ role: 'user', content }], maxTokens: 3500, sim: () => simDeliverable(emp, task, attach) };
+    return { emp: emp.id, kind: 'task', system: systemFor(emp, { query: task.text + ' ' + (attach ? attach.title : '') }), messages: [{ role: 'user', content }], maxTokens: 3500, sim: () => simDeliverable(emp, task, attach) };
   }
 
   /* ---------- panggilan nyata ---------- */
@@ -140,13 +184,14 @@
     if (outer) outer.addEventListener('abort', () => ctl.abort());
     return { signal: ctl.signal, done: () => clearTimeout(t) };
   }
-  function httpError(status, body) {
+  function httpError(status, body, retrySec) {
     let detail = '';
     try { const j = JSON.parse(body); detail = (j.error && (j.error.message || j.error)) || j.message || ''; } catch (e) { detail = (body || '').slice(0, 120); }
     if (typeof detail !== 'string') detail = JSON.stringify(detail).slice(0, 120);
     if (status === 401 || status === 403) return new AIError('auth', 'API key ditolak (' + status + '). Periksa key, endpoint, dan izin akun. ' + detail);
     if (status === 404) return new AIError('notfound', 'Endpoint atau model tidak ditemukan (404). Periksa URL dan nama model. ' + detail);
-    if (status === 429) return new AIError('rate', 'Terlalu banyak permintaan atau kuota habis (429). Coba lagi nanti. ' + detail);
+    if (status === 429) { const w = retrySec > 0 && retrySec <= 600 ? Math.ceil(retrySec) : 60; setCooldown(w); return new AIError('rate', 'Batas permintaan/kuota penyedia tercapai (429). Aplikasi TIDAK mengulang otomatis — tunggu ±' + w + ' detik lalu kirim ulang. ' + detail); }
+    if (status === 413) return new AIError('toolarge', 'Permintaan terlalu besar (413). Tidak dicoba ulang otomatis. Persingkat pesan/lampiran atau mulai topik baru. ' + detail);
     if (status >= 500) return new AIError('server', 'Server penyedia sedang bermasalah (' + status + '). Coba lagi sebentar lagi.');
     return new AIError('http', 'Permintaan ditolak (' + status + '). ' + detail);
   }
@@ -191,7 +236,8 @@
   function geminiHeaders(cfg) { return cfg.proxy ? { 'content-type': 'application/json', 'X-Office-Pin': KO.proxy.pin() } : { 'content-type': 'application/json' }; }
   function geminiFail(cfg, res, raw) {
     if (cfg.proxy && res.status === 401) { if (KO.ui && KO.ui.toast) KO.ui.toast('🔑 ' + KO.proxy.pinMessage); return new AIError('pin', KO.proxy.pinMessage); }
-    return httpError(res.status, raw);
+    const ra = res.status === 429 ? Number(res.headers && res.headers.get && res.headers.get('retry-after')) : 0;   // hormati Retry-After bila ada
+    return httpError(res.status, raw, ra);
   }
   function geminiText(j) {
     const c = j && j.candidates && j.candidates[0];
@@ -245,7 +291,7 @@
     const model = (cfg.proxy && req.kind === 'task' && cfg.taskModel) ? cfg.taskModel : cfg.model;
     const payload = {
       contents,
-      generationConfig: { maxOutputTokens: Math.max(req.maxTokens || 1500, 4096) }
+      generationConfig: { maxOutputTokens: req.kind === 'task' ? Math.max(req.maxTokens || 3500, 4096) : Math.max(req.maxTokens || 900, 64) }   // chat standar ±900 token; task panjang tetap lega
     };
     if (req.system) payload.systemInstruction = { parts: [{ text: req.system }] };
     if (research) payload.tools = [{ googleSearch: {} }];                 // Lennon: tren/berita/sosmed · Paul: referensi desain — lewat Google Search
@@ -277,6 +323,7 @@
       '\n\nDESKRIPSI PANEL:\n' + String(promptText || '').slice(0, 3000);
     const parts = [{ text: instr }];
     if (ref) parts.push({ inlineData: { mimeType: ref.mime, data: ref.data } });
+    return gated(async () => {
     const to = withTimeout(120000, signal);
     try {
       const res = await fetch(geminiUrl(cfg, IMAGE_MODEL), {
@@ -291,6 +338,7 @@
       if (!img) throw new AIError('empty', 'Gemini tidak mengembalikan gambar' + ((c && c.finishReason) || (j.promptFeedback && j.promptFeedback.blockReason) ? ' (' + ((c && c.finishReason) || j.promptFeedback.blockReason) + ')' : '') + '. Coba ↻ Ulang atau ubah deskripsi panel.');
       return 'data:' + (img.mimeType || img.mime_type || 'image/png') + ';base64,' + img.data;
     } finally { to.done(); }
+    });
   }
   /* pecah teks Paul menjadi potongan "Panel 1" … "Panel 5" */
   function splitPanels(text) {
@@ -325,6 +373,7 @@
     return { on: s.n8nLennon !== false, url: (s.n8nUrl || (KO.N8N && KO.N8N.url) || '').trim(), key: (s.n8nKey || '').trim() };
   }
   function useN8n(empId) {
+    if (effective().proxy) return false;                    // preset Gemini via Worker: request HANYA ke Worker (tanpa jalur n8n/provider lain)
     return !!(KO.N8N && KO.N8N.agents.indexOf(empId) >= 0 && n8nSettings().on && n8nSettings().url);
   }
   function n8nSession(kind) {
@@ -426,13 +475,16 @@
     const cfg = effective();
     const why = notReadyReason();
     if (why) throw new AIError('config', why);
-    const to = withTimeout(cfg.type === 'builtin' ? 120000 : 90000, outerSignal);
-    try {
-      if (cfg.type === 'builtin') return await callBuiltin(req, to.signal);
-      if (cfg.type === 'anthropic') return await callAnthropic(cfg, req, to.signal);
-      if (cfg.type === 'gemini') return await callGemini(cfg, req, to.signal);
-      return await callOpenAI(cfg, req, to.signal);
-    } finally { to.done(); }
+    req = guardSize(req);
+    return gated(async () => {                                                      // satu panggilan pada satu waktu (chat & task antre, tidak menembak bersamaan)
+      const to = withTimeout(cfg.type === 'builtin' ? 120000 : 90000, outerSignal);
+      try {
+        if (cfg.type === 'builtin') return await callBuiltin(req, to.signal);
+        if (cfg.type === 'anthropic') return await callAnthropic(cfg, req, to.signal);
+        if (cfg.type === 'gemini') return await callGemini(cfg, req, to.signal);
+        return await callOpenAI(cfg, req, to.signal);
+      } finally { to.done(); }
+    });
   }
 
   /* hasil: { text, simulated, error? } — bila API gagal & fallback aktif, simulasi diberi tanda jelas */
@@ -448,10 +500,11 @@
     try {
       const text = await real(sys, signal);
       return { text, simulated: false, via: n8nErr ? 'api-fallback' : undefined, notice: n8nErr ? n8nErr + ' → Lennon memakai API standar (tanpa pencarian web).' : undefined };
-    } catch (err) {
+    } catch (err) {                                                                  // tidak ada fallback diam-diam ke provider/model lain; paling jauh simulasi yang diberi label jelas
       const msg = (n8nErr ? n8nErr + ' | ' : '') + humanize(err);
-      if (KO.store.settings.simFallback) return { text: req.sim(), simulated: true, error: msg };
-      throw new AIError('failed', msg);
+      const stop = !!(err && (err.code === 'rate' || err.code === 'toolarge'));      // 429/413: hentikan antrean, jangan mencoba lagi
+      if (KO.store.settings.simFallback) return { text: req.sim(), simulated: true, error: msg, stop };
+      throw new AIError(stop ? err.code : 'failed', msg);
     }
   }
 
@@ -513,7 +566,7 @@
   }
 
   KO.ai = {
-    AIError, effective, isApi, builtinAvailable, notReadyReason, humanize,
+    AIError, effective, isApi, isBusy, cooldownLeft, trimContents, guardSize, builtinAvailable, notReadyReason, humanize,
     chatRequest, groupRequest, taskRequest, complete, wantsSearch, wantsBholaSearch, bholaSources, jakartaNow, generatePanelImage, splitPanels, test, testN8n, useN8n, parseDeliverable, SIM_TAG,
     get isReal() { return effective().type !== 'simulation'; }
   };

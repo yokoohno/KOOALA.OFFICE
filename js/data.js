@@ -8,6 +8,23 @@
   const TZ = 'Asia/Jakarta';
   const FIELDS = ['nama', 'polis', 'jatuh_tempo', 'jenis_reminder', 'catatan'];
 
+  /* pecah teks pustaka jadi potongan ≤ ~900 karakter, beri skor kecocokan kata dengan pertanyaan, ambil yang terbaik sampai batas budget (urutan asli dipertahankan) */
+  const STOP = /^(yang|dan|atau|dengan|untuk|dari|pada|dalam|ini|itu|apa|apakah|bagaimana|gimana|berapa|kapan|saya|aku|kamu|bos|kak|tolong|bisa|ada|tidak|nggak|adalah|akan|jadi|buat|sama|juga|kalau|karena|lebih|bhola)$/;
+  function pickChunks(text, query, budget) {
+    const chunks = [];
+    String(text).split(/\n{2,}/).forEach((p) => {
+      p = p.trim(); if (!p) return;
+      while (p.length > 900) { let cut = p.lastIndexOf('\n', 900); if (cut < 300) cut = p.lastIndexOf('. ', 900); if (cut < 300) cut = 900; chunks.push(p.slice(0, cut + 1).trim()); p = p.slice(cut + 1).trim(); }
+      if (p) chunks.push(p);
+    });
+    const words = Array.from(new Set(String(query).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.test(w))));
+    if (!words.length) return { text: '', n: 0, total: chunks.length };
+    const scored = chunks.map((c, i) => { const lc = c.toLowerCase(); return { i, c, s: words.reduce((n, w) => n + (lc.indexOf(w) >= 0 ? 1 : 0), 0) }; }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.i - b.i);
+    const keep = []; let used = 0;
+    for (const x of scored) { if (used + x.c.length > budget) { if (keep.length) continue; keep.push({ i: x.i, c: x.c.slice(0, budget) }); used = budget; break; } keep.push(x); used += x.c.length + 2; }
+    keep.sort((a, b) => a.i - b.i);
+    return { text: keep.map((x) => x.c).join('\n\n'), n: keep.length, total: chunks.length };
+  }
   const read = () => { try { const o = JSON.parse(localStorage.getItem(K) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
   let data = read();
   const persist = () => { try { localStorage.setItem(K, JSON.stringify(data)); return true; } catch (e) { return false; } };
@@ -156,17 +173,22 @@
     },
     markSynced() { data.syncedT = Date.now(); persist(); },
     /* teks yang disisipkan ke system prompt per agen ('' bila tidak ada data) */
-    contextFor(id) {
+    /* opts: { query: teks pertanyaan/task (untuk memilih potongan pustaka yang relevan), budget: batas karakter blok pustaka, rows: batas baris klien } */
+    contextFor(id, opts) {
+      opts = opts || {};
       if (id === 'bhola') {
         const t = D.bhola().trim(); if (!t) return '';
-        return 'PUSTAKA PRODUK INTERNAL (dimasukkan Bos lewat "Data Tim"; rujukan utama bersama pencarian resmi prudentialsyariah.co.id — bila ada selisih, sebutkan dan tandai perlu verifikasi; jangan mengarang di luar data ini; sebutkan "menurut pustaka internal" saat memakainya):\n<<<\n' +
-          t.slice(0, LIM.bholaPrompt) + '\n>>>' + (t.length > LIM.bholaPrompt ? '\n(Pustaka dipotong di ' + LIM.bholaPrompt + ' karakter dari ' + t.length + '.)' : '');
+        const budget = Math.min(opts.budget || LIM.bholaPrompt, LIM.bholaPrompt);
+        const sel = pickChunks(t, opts.query || '', budget);
+        const head = 'PUSTAKA PRODUK INTERNAL (dari "Data Tim"; rujukan utama bersama situs resmi prudentialsyariah.co.id — bila ada selisih, sebutkan & tandai perlu verifikasi; jangan mengarang di luar data ini; sebut "menurut pustaka internal" saat memakainya)';
+        if (!sel.text) return head + ': ada ' + t.length + ' karakter, tetapi tidak ada bagian yang cocok dengan pertanyaan ini. Jangan mengarang; bila perlu, minta Bos menyebut nama produk/istilahnya.';
+        return head + ' — ' + sel.n + ' dari ' + sel.total + ' bagian yang relevan:\n<<<\n' + sel.text + '\n>>>';
       }
       if (id === 'adit') {
         const rows = D.clients(), today = todayISO();
         if (!rows.length) return 'DATA KLIEN: belum ada data nasabah di "Data Tim" (hari ini ' + longDate(today) + ' WIB). Bila diminta jadwal/reminder klien, katakan datanya belum diunggah; jangan mengarang nama, nomor polis, atau tanggal.';
         const sorted = rows.map((r) => ({ r, d: daysLeft(r) })).sort((a, b) => (a.d == null) - (b.d == null) || a.d - b.d);
-        const shown = sorted.slice(0, LIM.promptRows);
+        const shown = sorted.slice(0, Math.min(opts.rows || LIM.promptRows, LIM.promptRows));
         const line = ({ r, d }) => '- ' + [r.nama, r.polis ? 'polis ' + r.polis : '', d != null ? 'jatuh tempo ' + r.jatuh_tempo + ' (' + (d < 0 ? 'LEWAT ' + (-d) + ' hari' : d === 0 ? 'HARI INI' : d + ' hari lagi') + ')' : (r.jatuh_tempo ? 'tanggal tak terbaca: "' + r.jatuh_tempo + '"' : 'tanpa tanggal'), r.jenis_reminder, r.catatan ? 'catatan: ' + r.catatan : ''].filter(Boolean).join(' | ');
         return 'DATA KLIEN (dari "Data Tim"; hari ini ' + longDate(today) + ' = ' + today + ' WIB, zona Asia/Jakarta; ' + rows.length + ' baris, terurut dari jatuh tempo terdekat/lewat' + (rows.length > shown.length ? ', ' + shown.length + ' pertama ditampilkan' : '') + '). Gunakan HANYA data ini untuk memfilter jatuh tempo, menyusun daftar nasabah yang perlu dihubungi, dan menulis draf pesan reminder. Jangan mengarang klien/tanggal. Semua pesan hanya DRAF yang belum dikirim:\n' + shown.map(line).join('\n');
       }
