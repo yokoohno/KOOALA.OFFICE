@@ -1028,12 +1028,6 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
       default: // zzz
         x.font = '800 ' + Math.round(r * 1.5) + 'px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('Zz', 0, 1 * u);
     }
-       case 'chat':
-        rr(x, -8 * u, -6.5 * u, 16 * u, 11 * u, 3 * u); x.stroke(); line(-3, 4.5, -4.5, 8); line(-4.5, 8, 0, 4.5);
-        [-3.5, 0, 3.5].forEach((dx) => { x.beginPath(); x.arc(dx * u, -1 * u, 0.9 * u, 0, 7); x.fill(); }); break;
-      default: // zzz
-        x.font = '800 ' + Math.round(r * 1.5) + 'px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('Zz', 0, 1 * u);
-    }
     x.restore();
   }
   const ROLE_ICON = { lennon: 'bulb', ringo: 'keys', paul: 'clap', george: 'lens', bhola: 'book', adit: 'bell' };
@@ -1082,6 +1076,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     sofa:     { legL: -Math.PI / 2, legR: -Math.PI / 2, armLx: -1.15, armRx: -0.5, lean: 0 },
     coffee:   { legL: 0, legR: 0, armLx: 0, armRx: -1.0, lean: 0 },
     billiard: { legL: 0, legR: 0, armLx: -1.83, armRx: -1.83, lean: 0.55 }   // tangan setinggi bibir meja (tongkat di atas kain, bukan di bawah meja)
+    game:     { legL: -Math.PI / 2, legR: -Math.PI / 2, armLx: -1.1, armRx: -1.1, lean: 0.12 }   // duduk di sofa, kedua tangan memegang controller
   };
   function setPose(c, name) { Object.assign(c.tgt, POSE[name]); }
   function props(c, name) { c.mug.visible = name === 'coffee'; c.phone.visible = name === 'sofa'; }
