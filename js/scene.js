@@ -1469,6 +1469,11 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
       if (ty === 'board') { headX = 0.05; headY = Math.sin(ph * 0.5) * 0.25; aR = -0.35 + Math.sin(ph * 0.9) * 0.1; }
       else if (ty === 'coffee' || ty === 'water') { const cyc = ph % 5, sip = cyc > 3 && cyc < 4.4; aR = sip ? -2.0 : -1.05; headX = sip ? -0.15 : 0; headY = Math.sin(ph * 0.5) * 0.3; }
       else if (ty === 'sofa') { headX = 0.25; headY = Math.sin(ph * 0.6) * 0.15; bob = Math.max(0, Math.sin(ph * 1.3)) * 0.02; aR = -0.9 + Math.sin(ph * 6) * 0.03; }
+      else if (ty === 'game') {                              // main PS5: tatap TV, jempol menekan tombol, sesekali condong ke depan
+        const pl = ph + (c.loc.idx || 0) * 1.7;
+        headX = -0.03 + Math.sin(ph * 0.8) * 0.03; headY = Math.sin(ph * 0.35) * 0.08; gz = 0.55;
+        aL += Math.sin(pl * 9) * 0.045; aR += Math.sin(pl * 11 + 1) * 0.045; lean += Math.max(0, Math.sin(pl * 0.9)) * 0.1; bob = Math.max(0, Math.sin(pl * 2.1)) * 0.02;
+      } 
       else if (ty === 'billiard') {
         if (inStroke) headX = 0.25; else { const cb = sim.cue(); headY = yawTo(c, TBL.x + cb.x, TBL.z + cb.z); headX = 0.1; }
       }
@@ -1476,7 +1481,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     /* disapa: karakter yang diklik berhenti mengetik, menoleh ke kamera, tersenyum, dan melambaikan tangan (Paul kidal → tangan kiri) */
     c.greet += ((selectedId === c.id && !moving && !inStroke ? 1 : 0) - c.greet) * Math.min(1, dt * 7);
     if (c.greet < 0.002) c.greet = 0;
-    let armLz = 0, armRz = 0;
+    let armLz = gz, armRz = -gz;                                  // main PS5: lenganmenekuk kedalam agar kedua tangan memegang controller di depan dada
     if (c.greet > 0) {
       const g = c.greet, left = c.id === 'paul', wave = Math.sin(t * 7) * 0.25 * g;
       headY = lerp(headY, yawTo(c, camera.position.x, camera.position.z), g); headX = lerp(headX, 0.05, g); bob = lerp(bob, 0, g); lean = lerp(lean, 0, g);
