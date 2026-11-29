@@ -35,12 +35,6 @@
   const WATER = { x: PANTRY.x - 3.7, z: ROOM.z0 + 0.95 };      // dispenser galon (di kiri mesin kopi)
   const BOARD_Z = ROOM.z0 + 1.6;                 // berdiri di depan papan tugas ruang meeting (dinding belakang x 15.8)
   const SOFA = { x: -18.3, z: -4.2 };            // sofa menempel dinding kiri, menghadap +x
- /* Gaming Room: ekstensi di LUAR dinding kiri, sejajar meja biliar. Ukuran = lounge (x −20…−8.4 → 11.6 · z −12…−0.5 → 11.5). */
-  const GAME = { x0: ROOM.x0 - 11.6, x1: ROOM.x0, z0: 1.5, z1: 13.0 };
-  const GCZ = (GAME.z0 + GAME.z1) / 2;
-  const DOOR = { z0: 2.9, z1: 6.1, h: 5.6 };     // celah pintu di dinding kiri (di atas rak tongkat biliar yang menempati z 6.35–8.65)
-  const GTV = { x: GAME.x0 + 1.0, z: 6.6 };      // meja TV menempel dinding kiri Gaming Room; TV & sofa dipusatkan di z ini
-  const GSOFA = { x: -25.9, z: GTV.z };          // sofa 2-seater menghadap −x (ke TV)  
   const GLASS_X1 = 11.4, GLASS_X2 = -8.4;        // sekat kaca: meeting|kopi dan Art Director|lounge
   const CLOTH_Y = 1.55;
   const CHAIR_COLOR = '#5a6272';                 // abu-abu slate sedang-gelap untuk semua kursi
@@ -64,7 +58,7 @@
   let followId = null, selectedId = null, onPick = null, panelShift = { x: 0, y: 0 };
   let portrait = false, running = false, lastT = 0, simHour = 10, manual = false, anyOpen = true;
   let sim = null, ballMeshes = [], cueG = null, ring = null, board = null;
-  const game = { turn: 0, shooter: null, score: [0, 0], shotPocketed: 0, scratch: false };   // biliar 2 pemain: giliran, penembak aktif, skor
+  const game = { turn: 0, shooter: null, score: [0, 0], pocketed: [], scratch: false, groups: [null, null], open: true, inHand: false, over: null, msg: '', needRack: false };   // 8-ball 2 pemain: giliran, penembak aktif, jumlah menang, grup (solid/stripe), meja terbuka, ball-in-hand, pemenang
 
   /* ====== util ====== */
   function M(color) { return mats[color] || (mats[color] = new T.MeshLambertMaterial({ color })); }
@@ -118,20 +112,11 @@
 
   /* dinding = group dengan sumbu lokal: x sepanjang dinding, y ke atas, +z ke dalam ruangan.
      Semua yang menempel (jendela, logo, papan, rak) jadi anak group → ikut hilang saat dinding disembunyikan. */
-  function wallGroup(name, x, z, ry, w, color, open) {
+  function wallGroup(name, x, z, ry, w, color) {
     const g = new T.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
-    const mat = new T.MeshLambertMaterial({ color });
-    const seg = (a, b, y0, y1) => { const m = new T.Mesh(new T.PlaneGeometry(b - a, y1 - y0), mat); m.position.set((a + b) / 2, (y0 + y1) / 2, 0); m.receiveShadow = true; g.add(m); };
-    if (open) {                                                              // celah pintu: dua segmen penuh + ambang atas (header)
-      seg(-w / 2, open.x0, 0, ROOM.h); seg(open.x1, w / 2, 0, ROOM.h); seg(open.x0, open.x1, open.h, ROOM.h);
-      box(g, open.x0 + w / 2, 0.5, 0.3, (-w / 2 + open.x0) / 2, 0.25, 0.15, '#5b4330', { cast: false });   // list dinding (kiri celah)
-      box(g, w / 2 - open.x1, 0.5, 0.3, (w / 2 + open.x1) / 2, 0.25, 0.15, '#5b4330', { cast: false });    // list dinding (kanan celah)
-      [open.x0 - 0.12, open.x1 + 0.12].forEach((px) => box(g, 0.34, open.h, 0.5, px, open.h / 2, 0.2, '#5b4330'));   // tiang kusen
-      box(g, open.x1 - open.x0 + 0.8, 0.4, 0.5, (open.x0 + open.x1) / 2, open.h + 0.2, 0.2, '#5b4330');             // palang atas kusen
-    } else {
-      seg(-w / 2, w / 2, 0, ROOM.h);
-      box(g, w, 0.5, 0.3, 0, 0.25, 0.15, '#5b4330', { cast: false });          // list dinding
-    }
+    const m = new T.Mesh(new T.PlaneGeometry(w, ROOM.h), new T.MeshLambertMaterial({ color }));
+    m.position.y = ROOM.h / 2; m.receiveShadow = true; g.add(m);
+    box(g, w, 0.5, 0.3, 0, 0.25, 0.15, '#5b4330', { cast: false });          // list dinding
     g.userData.n = new T.Vector3(Math.sin(ry), 0, Math.cos(ry));
     walls[name] = g;
     return g;
@@ -268,7 +253,7 @@
     const back = wallGroup('back', 0, ROOM.z0, 0, RW, '#8a7d72');
     const left = wallGroup('left', ROOM.x0, CZ, Math.PI / 2, RD, '#7c746e');
     const right = wallGroup('right', ROOM.x1, CZ, -Math.PI / 2, RD, '#85786d');
-    wallGroup('front', 0, ROOM.z1, Math.PI, RW, '#8a7d72');
+    wallGroup('front', (GLASS_X2 + ROOM.x1) / 2, ROOM.z1, Math.PI, ROOM.x1 - GLASS_X2, '#8a7d72');   // dinding depan mulai x −8.4; sisi kiri = Gaming Room (dinding rendah + pintu)
 
     // jendela (hanya di tempat yang bebas dari rak/mesin kopi di depannya)
     const WMID = (GLASS_X1 + GLASS_X2) / 2;                                // dua jendela dipusatkan di antara kedua sekat kaca (jarak bersih kiri = kanan ≈ 4.3)
@@ -283,182 +268,144 @@
     glassWall(GLASS_X1, ROOM.z0, GLASS_X1, -3.5, 5.0);                    // ruang diskusi | area kopi
     glassWall(GLASS_X2, ROOM.z0, GLASS_X2, -2.5, 5.0);                    // meja Art Director | rak buku/lampu/lounge
     lowWall(ROOM.x0, -12, -0.5, 2.4);                                      // batas depan lounge
-    buildGameRoom(left);                                                   // ekstensi Gaming Room di luar dinding kiri
+    buildGamingRoom();
   }
 
+  /* ====== GAMING ROOM (ekstensi di luar dinding depan, sejajar meja biliar; ukuran = lounge 11.6 × 11.5) ====== */
+  const GM = { x0: ROOM.x0, x1: GLASS_X2, z0: ROOM.z1, z1: ROOM.z1 + 11.5 };
+  const GM_DOOR = { x0: -18.4, x1: -14.0 };                 // bukaan di dinding (dekat sudut, jauh dari meja biliar)
+  const GM_TV = { x: -15.4, z: GM.z1 - 0.75 };              // meja TV menempel dinding luar, TV menghadap ke dalam (−z)
+  const GM_SOFA = { x: -15.4, z: 18.2 };                    // sofa 2-seater, menghadap TV (+z)
+  const GM_SEAT_X = [GM_SOFA.x + 0.95, GM_SOFA.x - 0.95], GM_SEAT_Z = GM_SOFA.z + 0.45, GM_FRONT_Z = GM_SOFA.z + 2.2;
+  const gm = { level: 0, next: 0, mat: null, tex: null, ctx: null, bg: null, light: null, glow: null, pads: [], led: null, W: 512, H: 288 };
 
-   /* ====== Gaming Room (ekstensi di luar dinding kiri, sejajar meja biliar) ====== */
-  const gaming = { ready: false, on: false, k: 0, nextDraw: 0, tablePads: [], screen: null, matOn: null, matOff: null, tex: null, cv: null, bg: null, light: null, ledMat: null };
-
-  /* DualSense versi blok: menghadap +z (lightbar di depan). Dipakai di atas meja TV dan di tangan agen yang bermain. */
-  function buildPad() {
-    const g = new T.Group(), W = '#f3f5f9', K = '#15171d';
-    box(g, 0.92, 0.12, 0.40, 0, 0.0, 0, K, { cast: false });                          // alas hitam
-    box(g, 0.94, 0.12, 0.42, 0, 0.1, 0, W, { cast: false });                          // cangkang putih
-    [-1, 1].forEach((sg) => {
-      box(g, 0.27, 0.22, 0.42, sg * 0.34, 0.03, -0.3, W, { cast: false });            // pegangan
-      box(g, 0.27, 0.09, 0.42, sg * 0.34, -0.07, -0.3, K, { cast: false });
-      box(g, 0.13, 0.07, 0.13, sg * 0.16, 0.19, -0.1, K, { cast: false });            // analog stick
-      box(g, 0.035, 0.03, 0.19, sg * 0.2, 0.17, 0.1, '#4a9bff', { cast: false, mat: basic('#4a9bff') });   // lightbar biru
+  /* wallpaper layar: loading screen bergaya sunset neon pink-ungu-oranye (desain orisinal "NEON COAST VI", bukan logo/aset game berhak cipta) */
+  function tvBackdrop(w, h) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+    const hz = h * 0.62; let seed = 11; const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+    let g = x.createLinearGradient(0, 0, 0, hz);
+    [[0, '#1c0847'], [0.35, '#6a23b8'], [0.62, '#ff3d9a'], [0.85, '#ff8a3d'], [1, '#ffd166']].forEach((s) => g.addColorStop(s[0], s[1])); x.fillStyle = g; x.fillRect(0, 0, w, hz + 1);
+    x.fillStyle = 'rgba(255,255,255,.75)'; for (let i = 0; i < 46; i++) x.fillRect(rnd() * w, rnd() * hz * 0.5, 1.6, 1.6);
+    const sx = w * 0.5, sy = hz - h * 0.02, sr = h * 0.27;
+    g = x.createLinearGradient(0, sy - sr, 0, sy + sr); g.addColorStop(0, '#ffe27a'); g.addColorStop(0.55, '#ff9a3d'); g.addColorStop(1, '#ff3d7a');
+    x.fillStyle = g; x.beginPath(); x.arc(sx, sy, sr, Math.PI, 0); x.fill();                      // matahari terbenam (setengah di atas cakrawala)
+    x.fillStyle = '#ff5a96'; for (let k = 0; k < 4; k++) x.fillRect(sx - sr, sy - sr * (0.05 + k * 0.18), sr * 2, 2 + k * 1.6);
+    x.fillStyle = '#2a0f55'; let px = 0;                                                          // siluet gedung
+    while (px < w) { const bw = 12 + rnd() * 22, bh = h * (0.05 + rnd() * 0.16); x.fillRect(px, hz - bh, bw, bh); px += bw + 1 + rnd() * 3; }
+    x.fillStyle = 'rgba(255,160,210,.8)'; for (let i = 0; i < 60; i++) x.fillRect(rnd() * w, hz - rnd() * h * 0.18, 1.5, 2);
+    g = x.createLinearGradient(0, hz, 0, h); g.addColorStop(0, '#3a0d63'); g.addColorStop(1, '#10032a'); x.fillStyle = g; x.fillRect(0, hz, w, h - hz);
+    x.strokeStyle = 'rgba(255,79,160,.55)'; x.lineWidth = 1.2;                                    // grid jalan neon
+    for (let i = 1; i <= 7; i++) { const y = hz + (h - hz) * Math.pow(i / 7, 2); x.beginPath(); x.moveTo(0, y); x.lineTo(w, y); x.stroke(); }
+    for (let k = -9; k <= 9; k++) { x.beginPath(); x.moveTo(w / 2 + k * 10, hz); x.lineTo(w / 2 + k * w * 0.11, h); x.stroke(); }
+    x.strokeStyle = '#12042b'; x.lineCap = 'round';                                               // pohon palem
+    [[w * 0.09, -1], [w * 0.92, 1]].forEach((p) => {
+      const bx = p[0], dir = p[1], tx = bx + dir * -16, ty = h * 0.3;
+      x.lineWidth = 7; x.beginPath(); x.moveTo(bx, h); x.quadraticCurveTo(bx + dir * 14, h * 0.6, tx, ty); x.stroke();
+      x.lineWidth = 4.5; for (let f = 0; f < 7; f++) { const a = -Math.PI * (0.05 + f * 0.15) - (dir > 0 ? 0 : 0); const L = 40 + (f % 3) * 7; x.beginPath(); x.moveTo(tx, ty); x.quadraticCurveTo(tx + Math.cos(a) * L * 0.6, ty + Math.sin(a) * L * 0.6 - 6, tx + Math.cos(a) * L, ty + Math.sin(a) * L * 0.55 + 16); x.stroke(); }
     });
-    box(g, 0.32, 0.03, 0.17, 0, 0.17, 0.1, '#2a2d38', { cast: false });               // touchpad
-    box(g, 0.2, 0.03, 0.06, -0.33, 0.17, 0.12, K, { cast: false }); box(g, 0.06, 0.03, 0.2, -0.33, 0.17, 0.12, K, { cast: false });   // d-pad
-    [['#6ec6ff', 0, 0.07], ['#ff7f9f', 0.07, 0], ['#7ee08a', 0, -0.07], ['#c68bff', -0.07, 0]].forEach((b) => box(g, 0.055, 0.03, 0.055, 0.33 + b[1], 0.17, 0.12 + b[2], b[0], { cast: false }));   // 4 tombol
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    x.font = 'italic 900 ' + Math.round(h * 0.15) + 'px "Arial Black", Impact, system-ui, sans-serif';
+    g = x.createLinearGradient(0, h * 0.09, 0, h * 0.25); g.addColorStop(0, '#ffd166'); g.addColorStop(1, '#ff3d9a');
+    x.shadowColor = 'rgba(255,61,154,.9)'; x.shadowBlur = 16; x.lineWidth = 3; x.strokeStyle = '#2a0f55'; x.strokeText('NEON COAST', w / 2, h * 0.17); x.fillStyle = g; x.fillText('NEON COAST', w / 2, h * 0.17);
+    x.font = 'italic 900 ' + Math.round(h * 0.3) + 'px "Arial Black", Impact, system-ui, sans-serif';
+    g = x.createLinearGradient(0, h * 0.25, 0, h * 0.55); g.addColorStop(0, '#ff8a3d'); g.addColorStop(1, '#ff2f8f');
+    x.lineWidth = 4; x.strokeStyle = '#fff3'; x.strokeText('VI', w / 2, h * 0.43); x.fillStyle = g; x.fillText('VI', w / 2, h * 0.43);
+    x.shadowBlur = 0; x.fillStyle = 'rgba(0,0,0,.10)'; for (let y = 0; y < h; y += 3) x.fillRect(0, y, w, 1);   // scanline
+    g = x.createRadialGradient(w / 2, h / 2, h * 0.35, w / 2, h / 2, w * 0.62); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.45)'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    return c;
+  }
+  function drawTV(t) {
+    const x = gm.ctx, w = gm.W, h = gm.H; x.drawImage(gm.bg, 0, 0);
+    const p = (t * 0.08) % 1, bx = w * 0.2, bw = w * 0.6, by = h * 0.89, bh = h * 0.04;
+    x.fillStyle = 'rgba(0,0,0,.5)'; rr(x, bx, by, bw, bh, bh / 2); x.fill();
+    const g = x.createLinearGradient(bx, 0, bx + bw, 0); g.addColorStop(0, '#ff3d9a'); g.addColorStop(1, '#ffd166');
+    x.fillStyle = g; rr(x, bx + 2, by + 2, Math.max(bh - 4, (bw - 4) * p), bh - 4, (bh - 4) / 2); x.fill();
+    x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 1.2; rr(x, bx, by, bw, bh, bh / 2); x.stroke();
+    x.fillStyle = '#fff'; x.font = '700 ' + Math.round(h * 0.04) + 'px system-ui, sans-serif'; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillText('LOADING' + '...'.slice(0, 1 + Math.floor(t * 2.5) % 3), bx, by - 5); x.textAlign = 'right'; x.fillText(Math.floor(p * 100) + '%', bx + bw, by - 5);
+    gm.tex.needsUpdate = true;
+  }
+  function makePad(scale) {                                    // controller DualSense: bodi putih, grip + plat tengah hitam, lightbar biru
+    const g = new T.Group(), s = scale || 1;
+    box(g, 0.95 * s, 0.14 * s, 0.5 * s, 0, 0.0, 0, '#16161c', { cast: false });
+    box(g, 0.9 * s, 0.12 * s, 0.46 * s, 0, 0.1 * s, 0, '#f4f4f8', { cast: false });
+    [-1, 1].forEach((sd) => { box(g, 0.26 * s, 0.22 * s, 0.5 * s, sd * 0.42 * s, -0.02 * s, 0.3 * s, '#f4f4f8', { cast: false, ry: -sd * 0.22 }); box(g, 0.2 * s, 0.1 * s, 0.4 * s, sd * 0.44 * s, -0.1 * s, 0.34 * s, '#16161c', { cast: false, ry: -sd * 0.22 }); });
+    box(g, 0.34 * s, 0.03 * s, 0.22 * s, 0, 0.17 * s, -0.04 * s, '#26262e', { cast: false });
+    [-1, 1].forEach((sd) => box(g, 0.035 * s, 0.03 * s, 0.22 * s, sd * 0.2 * s, 0.17 * s, -0.04 * s, '#33aaff', { cast: false, mat: basic('#33aaff') }));
+    [-1, 1].forEach((sd) => box(g, 0.16 * s, 0.06 * s, 0.16 * s, sd * 0.2 * s, 0.14 * s, 0.14 * s, '#16161c', { cast: false }));
     return g;
   }
-   
-/* wallpaper loading screen bergaya "GTA VI": langit sunset neon pink-ungu-oranye khas Vice City + matahari retro + palem + skyline.
-     Latar digambar sekali (offscreen); bar loading digambar ulang saat TV menyala. */
-  function gtaBackground(w, h) {
-    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d');
-    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const hz = h * 0.62;
-    let g = x.createLinearGradient(0, 0, 0, hz);
-    g.addColorStop(0, '#1b0642'); g.addColorStop(0.33, '#5d1aa8'); g.addColorStop(0.6, '#ff3f9a'); g.addColorStop(0.84, '#ff8a3d'); g.addColorStop(1, '#ffd36e');
-    x.fillStyle = g; x.fillRect(0, 0, w, hz);
-    x.fillStyle = 'rgba(255,255,255,.75)'; for (let i = 0; i < 46; i++) x.fillRect(rnd() * w, rnd() * hz * 0.45, 1.6, 1.6);   // bintang
-    const sx = w * 0.5, sy = hz, sr = h * 0.19;                                       // glow + matahari retro bergaris
-    g = x.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * 2.6); g.addColorStop(0, 'rgba(255,140,170,.65)'); g.addColorStop(1, 'rgba(255,140,170,0)');
-    x.fillStyle = g; x.fillRect(0, 0, w, hz);
-    const sc = document.createElement('canvas'); sc.width = sc.height = Math.round(sr * 2); const sk = sc.getContext('2d');
-    g = sk.createLinearGradient(0, 0, 0, sc.height); g.addColorStop(0, '#fff0a0'); g.addColorStop(0.5, '#ff9e4a'); g.addColorStop(1, '#ff2f86');
-    sk.fillStyle = g; sk.beginPath(); sk.arc(sr, sr, sr, 0, 7); sk.fill();
-    sk.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < 6; i++) sk.fillRect(0, sr * (1.05 + i * 0.17), sc.width, 2 + i * 1.6);   // celah makin tebal ke bawah
-    x.save(); x.beginPath(); x.rect(0, 0, w, hz); x.clip(); x.drawImage(sc, sx - sr, sy - sr); x.restore();
-    x.fillStyle = '#2a0b5c';                                                          // skyline kota
-    for (let bx = 0; bx < w;) {
-      const bw = 16 + rnd() * 30, bh = h * (0.04 + rnd() * 0.16); x.fillRect(bx, hz - bh, bw, bh + 2);
-      x.fillStyle = 'rgba(255,120,200,.6)'; for (let k = 0; k < 4; k++) x.fillRect(bx + 3 + rnd() * (bw - 8), hz - bh + 4 + rnd() * (bh - 8), 2, 2.4);
-      x.fillStyle = '#2a0b5c'; bx += bw + 2 + rnd() * 4;
-    }
-    g = x.createLinearGradient(0, hz, 0, h); g.addColorStop(0, '#3b0e7a'); g.addColorStop(1, '#12042e');   // laut/aspal + pantulan matahari
-    x.fillStyle = g; x.fillRect(0, hz, w, h - hz);
-    for (let i = 0; i < 9; i++) { x.fillStyle = 'rgba(255,' + (150 - i * 8) + ',100,' + (0.55 - i * 0.05) + ')'; const rw = sr * 1.7 * (1 - i / 11), ry2 = hz + 4 + i * (h - hz) / 11; x.fillRect(sx - rw / 2, ry2, rw, 2 + i * 0.9); }
-    const palm = (px, lean, size, lw) => {                                            // siluet pohon palem
-      x.strokeStyle = '#0d0225'; x.fillStyle = '#0d0225'; x.lineCap = 'round';
-      const tx = px + lean, ty = h - size; x.lineWidth = lw; x.beginPath(); x.moveTo(px, h + 4); x.quadraticCurveTo(px + lean * 0.1, h - size * 0.55, tx, ty); x.stroke();
-      [-2.9, -2.35, -1.8, -1.25, -0.7, -0.2].forEach((a, i) => {
-        const L = size * (0.34 + (i % 2) * 0.08), ex = tx + Math.cos(a) * L, ey = ty + Math.sin(a) * L * 0.55 + L * 0.35;
-        x.lineWidth = lw * 0.7; x.beginPath(); x.moveTo(tx, ty); x.quadraticCurveTo(tx + Math.cos(a) * L * 0.55, ty + Math.sin(a) * L * 0.75 - L * 0.1, ex, ey); x.stroke();
-      });
-    };
-palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, -18, h * 0.82, 9); palm(w * 0.83, 12, h * 0.48, 6);
-    g = x.createRadialGradient(w / 2, h / 2, h * 0.35, w / 2, h / 2, h * 0.95); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(10,0,30,.55)');   // vinyet
-    x.fillStyle = g; x.fillRect(0, 0, w, h);
-    x.textAlign = 'center'; x.textBaseline = 'middle';                                // logo teks
-    if ('letterSpacing' in x) x.letterSpacing = Math.round(h * 0.012) + 'px';
-    x.font = '900 ' + Math.round(h * 0.07) + 'px "Arial Black", Impact, system-ui, sans-serif';
-    x.shadowColor = 'rgba(255,60,150,.95)'; x.shadowBlur = 16; x.fillStyle = '#ffffff'; x.fillText('GRAND THEFT AUTO', w / 2, h * 0.1);
-    if ('letterSpacing' in x) x.letterSpacing = '0px';
-    x.font = 'italic 900 ' + Math.round(h * 0.34) + 'px "Arial Black", Impact, system-ui, sans-serif';
-    g = x.createLinearGradient(0, h * 0.13, 0, h * 0.5); g.addColorStop(0, '#ffb347'); g.addColorStop(0.55, '#ff5fa8'); g.addColorStop(1, '#ff2f86');
-    x.shadowColor = 'rgba(255,80,160,.9)'; x.shadowBlur = 26; x.lineJoin = 'round'; x.lineWidth = h * 0.014; x.strokeStyle = '#ffffff'; x.strokeText('VI', w / 2, h * 0.33);
-    x.shadowBlur = 0; x.fillStyle = g; x.fillText('VI', w / 2, h * 0.33);
-    return cv;
-  }
-   function drawGtaScreen(t) {                          // latar statis + bar loading yang berjalan
-    const G = gaming, x = G.cv.getContext('2d'), w = G.cv.width, h = G.cv.height;
-    x.drawImage(G.bg, 0, 0);
-    const bx = w * 0.2, bw = w * 0.6, by = h * 0.92, p = (t * 0.1 + 0.07) % 1;
-    x.fillStyle = 'rgba(10,0,30,.55)'; rr(x, bx, by, bw, 10, 5); x.fill();
-    const g = x.createLinearGradient(bx, 0, bx + bw, 0); g.addColorStop(0, '#ffb347'); g.addColorStop(1, '#ff2f86');
-    x.fillStyle = g; rr(x, bx, by, Math.max(10, bw * p), 10, 5); x.fill();
-    x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.font = '700 ' + Math.round(h * 0.034) + 'px system-ui, sans-serif'; x.fillStyle = 'rgba(255,255,255,.9)';
-    x.fillText('LOADING' + '...'.slice(0, 1 + Math.floor(t * 2) % 3), bx, by - 8);
-    G.tex.needsUpdate = true;
-  }
-   
-    function buildGameRoom(leftWall) {
-    const cx = (GAME.x0 + GAME.x1) / 2, W = GAME.x1 - GAME.x0, D = GAME.z1 - GAME.z0, G = gaming;
-    // lantai karpet gelap bergaya ubin
-    const ct = canvasTex(256, 256, (x, w, h) => {
-      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { x.fillStyle = (i + j) % 2 ? '#2a2355' : '#30286a'; x.fillRect(i * 32, j * 32, 32, 32); }
-      x.strokeStyle = 'rgba(138,92,255,.35)'; x.lineWidth = 2; x.strokeRect(1, 1, w - 2, h - 2);
+  function buildGamingRoom() {
+    const cx = (GM.x0 + GM.x1) / 2, cz = (GM.z0 + GM.z1) / 2, W = GM.x1 - GM.x0, D = GM.z1 - GM.z0;
+    const floor = new T.Mesh(new T.PlaneGeometry(W, D), new T.MeshLambertMaterial({ color: '#3b3055' }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0.01, cz); floor.receiveShadow = true; scene.add(floor);
+    for (let i = 0; i < 6; i++) box(null, W, 0.02, 0.06, cx, 0.025, GM.z0 + 1.0 + i * 2.1, '#2e2548', { cast: false });   // garis papan lantai
+    wallGroup('gm_left', GM.x0, cz, Math.PI / 2, D, '#6f6290');
+    const back = wallGroup('gm_back', cx, GM.z1, Math.PI, W, '#5f5284');
+    wallGroup('gm_right', GM.x1, cz, -Math.PI / 2, D, '#6f6290');
+    // dinding pembatas rendah dengan bukaan pintu (setengah tinggi: tetap bisa dilihat dari kamera "dollhouse")
+    lowWall(GM.x0, GM_DOOR.x0, ROOM.z1, 3.2); lowWall(GM_DOOR.x1, GM.x1, ROOM.z1, 3.2);
+    box(null, GM_DOOR.x1 - GM_DOOR.x0, 0.04, 1.0, (GM_DOOR.x0 + GM_DOOR.x1) / 2, 0.04, ROOM.z1, '#7a6a55', { cast: false });   // ambang pintu
+    [GM_DOOR.x0, GM_DOOR.x1].forEach((px) => { box(null, 0.4, 3.6, 0.5, px, 1.8, ROOM.z1, '#e9dcc6'); });                  // tiang bingkai pintu
+    // karpet neon di depan sofa
+    box(null, 7.4, 0.05, 5.4, GM_TV.x, 0.04, 20.9, '#241a40', { cast: false }); box(null, 6.8, 0.06, 4.8, GM_TV.x, 0.06, 20.9, '#33265c', { cast: false });
+    [[6.8, 0.1, 0, -2.4], [6.8, 0.1, 0, 2.4]].forEach((r) => box(null, r[0], 0.07, r[1], GM_TV.x + r[2], 0.08, 20.9 + r[3], '#ff4fa0', { cast: false, mat: basic('#ff4fa0') }));
+    // meja TV
+    box(null, 8.0, 1.35, 1.3, GM_TV.x + 1.2, 0.78, GM_TV.z, '#2b2738'); box(null, 8.2, 0.16, 1.45, GM_TV.x + 1.2, 1.55, GM_TV.z, '#3d3652');
+    [-3.6, 3.6].forEach((o) => box(null, 0.25, 0.25, 1.1, GM_TV.x + 1.2 + o, 0.12, GM_TV.z, '#1b1826'));
+    box(null, 7.6, 0.07, 0.04, GM_TV.x + 1.2, 1.1, GM_TV.z - 0.67, '#8a5cff', { cast: false, mat: basic('#8a5cff') });         // strip LED di meja
+    // TV 60 inci (layar menghadap −z, ke dalam ruangan)
+    const tv = new T.Group(); tv.position.set(GM_TV.x, 1.63, GM_TV.z); scene.add(tv);
+    box(tv, 1.7, 0.1, 0.9, 0, 0.05, 0, '#15131d'); box(tv, 0.34, 0.5, 0.3, 0, 0.35, 0, '#15131d');
+    box(tv, 5.5, 3.1, 0.2, 0, 2.25, 0, '#101018');
+    gm.W = 512; gm.H = 288; gm.bg = tvBackdrop(gm.W, gm.H);
+    const cv = document.createElement('canvas'); cv.width = gm.W; cv.height = gm.H; gm.ctx = cv.getContext('2d'); gm.ctx.drawImage(gm.bg, 0, 0);
+    gm.tex = new T.CanvasTexture(cv);
+    gm.mat = new T.MeshBasicMaterial({ map: gm.tex, color: 0x000000 });
+    const scr = new T.Mesh(new T.PlaneGeometry(5.22, 2.94), gm.mat); scr.position.set(0, 2.25, -0.105); scr.rotation.y = Math.PI; tv.add(scr);
+    const gl = new T.Mesh(new T.PlaneGeometry(5.22, 2.94), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.05, depthWrite: false }));   // pantulan kaca (layar mati terlihat glossy)
+    gl.position.set(0, 2.25, -0.11); gl.rotation.y = Math.PI; tv.add(gl);
+    gm.glow = new T.Mesh(new T.PlaneGeometry(7.4, 4.6), new T.MeshBasicMaterial({ color: 0xff4fa0, transparent: true, opacity: 0, depthWrite: false }));      // cahaya di dinding belakang TV
+    gm.glow.position.set(GM_TV.x, 3.9, GM.z1 - 0.06); gm.glow.rotation.y = Math.PI; scene.add(gm.glow);
+    gm.light = new T.PointLight(0xff5fa8, 0, 16); gm.light.position.set(GM_TV.x, 3.4, GM_TV.z - 3.0); scene.add(gm.light);
+    // PlayStation 5 (berdiri vertikal, di sebelah TV) + lampu indikator biru
+    const ps = new T.Group(); ps.position.set(GM_TV.x + 4.5, 1.63, GM.z1 - 0.45); scene.add(ps);
+    box(ps, 0.85, 0.08, 1.05, 0, 0.04, 0, '#f4f4f8'); box(ps, 0.3, 1.5, 0.85, 0, 0.83, 0, '#14141a');
+    [-1, 1].forEach((sd) => box(ps, 0.12, 1.5, 1.0, sd * 0.22, 0.83, 0, '#f4f4f8'));
+    gm.ledMat = new T.MeshBasicMaterial({ color: 0x1b4f7a }); gm.led = box(ps, 0.07, 1.25, 0.03, 0, 0.83, -0.5, '#33aaff', { cast: false, mat: gm.ledMat });
+    // 2 controller di atas meja (kembali ke sini saat tidak dipakai)
+    [[3.4, 0.35], [4.6, -0.3]].forEach((p) => { const pad = makePad(1); pad.position.set(GM_TV.x + p[0], 1.71, 23.3); pad.rotation.y = p[1]; scene.add(pad); gm.pads.push(pad); });
+    // sofa 2-seater menghadap TV
+    const sofa = new T.Group(); sofa.position.set(GM_SOFA.x, 0, GM_SOFA.z); sofa.rotation.y = -Math.PI / 2; scene.add(sofa);
+    box(sofa, 2.2, 0.8, 3.8, 0, 0.4, 0, '#6a4cc4'); box(sofa, 0.7, 1.9, 3.8, -0.75, 1.55, 0, '#58399f');
+    box(sofa, 2.2, 1.5, 0.6, 0, 1.0, -1.9, '#58399f'); box(sofa, 2.2, 1.5, 0.6, 0, 1.0, 1.9, '#58399f');
+    box(sofa, 1.5, 0.28, 1.7, 0.3, 0.94, -0.95, '#8a6be0'); box(sofa, 1.5, 0.28, 1.7, 0.3, 0.94, 0.95, '#8a6be0');
+    box(sofa, 0.5, 0.9, 0.9, -0.2, 1.7, -1.1, '#ff4fa0'); box(sofa, 0.5, 0.9, 0.9, -0.2, 1.7, 1.1, '#ffd166');
+    // papan neon "GAMING ROOM" di dinding luar (menempel pada grup dinding supaya ikut menghilang bersamanya)
+    const sg = canvasTex(512, 128, (x, w, h) => {
+      x.fillStyle = '#17112b'; rr(x, 6, 6, w - 12, h - 12, 18); x.fill(); x.lineWidth = 5; x.strokeStyle = '#ff4fa0'; x.shadowColor = '#ff4fa0'; x.shadowBlur = 16; rr(x, 12, 12, w - 24, h - 24, 14); x.stroke();
+      x.shadowColor = '#8a5cff'; x.fillStyle = '#e8dcff'; x.font = '800 60px "Arial Black", Impact, system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('GAMING ROOM', w / 2, h / 2 + 3);
     });
-    ct.tex.wrapS = ct.tex.wrapT = T.RepeatWrapping; ct.tex.repeat.set(W / 4, D / 4);
-    const fl = new T.Mesh(new T.PlaneGeometry(W, D), new T.MeshLambertMaterial({ map: ct.tex })); fl.rotation.x = -Math.PI / 2; fl.position.set(cx, 0, GCZ); fl.receiveShadow = true; scene.add(fl);
-    box(null, 0.5, 0.04, DOOR.z1 - DOOR.z0, ROOM.x0, 0.02, (DOOR.z0 + DOOR.z1) / 2, '#5b4330', { cast: false });   // ambang pintu
-    // dinding ekstensi (dinding kanan = dinding kiri ruang utama yang berpintu)
-    const gl = wallGroup('gleft', GAME.x0, GCZ, Math.PI / 2, D, '#3a3560');
-    const gb = wallGroup('gback', cx, GAME.z0, 0, W, '#352f58');
-    wallGroup('gfront', cx, GAME.z1, Math.PI, W, '#3a3560');
-    box(gl, D - 0.6, 0.1, 0.07, 0, 0.8, 0.05, '#ff4fa3', { cast: false, mat: basic('#ff4fa3') });      // LED strip pink (dinding TV)
-    box(gb, W - 0.6, 0.1, 0.07, 0, 0.8, 0.05, '#6a5cff', { cast: false, mat: basic('#7a6cff') });      // LED strip ungu (dinding belakang)
-    box(gl, D - 0.6, 0.1, 0.07, 0, 7.6, 0.05, '#4cc9f0', { cast: false, mat: basic('#4cc9f0') });      // LED strip cyan di atas TV
-    // papan neon + poster
-    const neon = (text, w, h, c1, c2) => canvasTex(w, h, (x, cw, ch) => {
-      x.clearRect(0, 0, cw, ch); x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '900 ' + Math.round(ch * 0.55) + 'px "Arial Black", Impact, system-ui, sans-serif';
-      x.shadowColor = c1; x.shadowBlur = 24; x.lineWidth = 6; x.strokeStyle = c1; x.strokeText(text, cw / 2, ch / 2); x.shadowBlur = 8; x.fillStyle = c2; x.fillText(text, cw / 2, ch / 2);
-    }).tex;
-    const sign = new T.Mesh(new T.PlaneGeometry(6.4, 1.6), new T.MeshBasicMaterial({ map: neon('GAMING ROOM', 640, 160, '#ff3f9a', '#ffe6f3'), transparent: true })); sign.position.set(0, 7.0, 0.08); gb.add(sign);
-    const dsign = new T.Mesh(new T.PlaneGeometry(3.8, 0.95), new T.MeshBasicMaterial({ map: neon('GAMING ROOM', 640, 160, '#ff3f9a', '#ffe6f3'), transparent: true }));
-    dsign.position.set(-(((DOOR.z0 + DOOR.z1) / 2) - CZ), DOOR.h + 1.25, 0.22); leftWall.add(dsign);       // papan di atas pintu (terlihat dari ruang utama)
-    [[-4.4, '#ff4fa3', '#ffb347', 'PLAYER 1'], [4.4, '#4cc9f0', '#7a6cff', 'PLAYER 2']].forEach((po) => {
-      const t = canvasTex(256, 340, (x, w, h) => {
-        const gr = x.createLinearGradient(0, 0, w, h); gr.addColorStop(0, po[1]); gr.addColorStop(1, po[2]); x.fillStyle = gr; x.fillRect(0, 0, w, h);
-        x.fillStyle = 'rgba(255,255,255,.92)'; drawIcon(x, 'pad', w / 2, h * 0.42, 70, '#ffffff');
-        x.font = '900 34px "Arial Black", Impact, system-ui, sans-serif'; x.textAlign = 'center'; x.fillStyle = '#ffffff'; x.fillText(po[3], w / 2, h * 0.82);
-      }).tex;
-      box(gb, 2.5, 3.3, 0.14, po[0], 4.9, 0.08, '#14101f'); const pl = new T.Mesh(new T.PlaneGeometry(2.2, 3.0), new T.MeshBasicMaterial({ map: t })); pl.position.set(po[0], 4.9, 0.17); gb.add(pl);
-    });
-
-       // karpet di area sofa + TV
-    box(null, 7.0, 0.05, 8.0, -27.0, 0.03, GTV.z, '#4a3d9a', { cast: false }); box(null, 6.2, 0.06, 7.2, -27.0, 0.05, GTV.z, '#5b4cb5', { cast: false });
-    [-3.6, 3.6].forEach((o) => box(null, 6.2, 0.07, 0.1, -27.0, 0.06, GTV.z + o, '#ff4fa3', { cast: false, mat: basic('#ff4fa3') }));
-
-    // meja TV (menempel dinding kiri), TV 60", PS5 + 2 DualSense
-    const cons = new T.Group(); cons.position.set(GTV.x, 0, 7.4); scene.add(cons);
-    box(cons, 1.7, 1.4, 8.8, 0, 0.7, 0, '#2e2540'); box(cons, 1.82, 0.16, 8.92, 0, 1.48, 0, '#1b1530');
-    for (let i = 0; i < 4; i++) { box(cons, 0.06, 1.0, 2.0, 0.88, 0.75, -3.3 + i * 2.2, '#3d3158'); box(cons, 0.08, 0.32, 0.08, 0.93, 0.95, -3.3 + i * 2.2 + 0.8, '#c9ced8', { cast: false }); }
-    box(cons, 0.05, 0.06, 8.6, 0.87, 0.1, 0, '#8a5cff', { cast: false, mat: basic('#8a5cff') });          // underglow
-    const tv = new T.Group(); tv.position.set(GTV.x + 0.1, 1.56, GTV.z); tv.rotation.y = Math.PI / 2; scene.add(tv);      // depan TV → +x (ke dalam ruangan)
-    box(tv, 1.6, 0.1, 0.8, 0, 0.05, 0, '#14111c'); box(tv, 0.35, 0.5, 0.25, 0, 0.35, 0, '#14111c');
-    box(tv, 5.0, 2.9, 0.22, 0, 2.05, 0, '#0d0b14');                                                       // bingkai TV 60" (layar 4.8 × 2.7, 16:9)
-    G.cv = document.createElement('canvas'); G.cv.width = 768; G.cv.height = 432;
-    G.bg = gtaBackground(768, 432); G.tex = new T.CanvasTexture(G.cv); G.tex.anisotropy = 4;
-    G.matOn = new T.MeshBasicMaterial({ map: G.tex }); G.matOff = new T.MeshBasicMaterial({ color: '#06070b' });
-    G.screen = new T.Mesh(new T.PlaneGeometry(4.8, 2.7), G.matOff); G.screen.position.set(0, 2.05, 0.12); tv.add(G.screen);
-    const spot = new T.Mesh(new T.PlaneGeometry(4.8, 2.7), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.05, depthWrite: false })); spot.position.set(0, 2.05, 0.125); spot.scale.set(1, 0.35, 1); spot.rotation.z = 0.35; tv.add(spot);   // kilau tipis kaca
-    const ps = new T.Group(); ps.position.set(GTV.x + 0.1, 1.56, 9.75); scene.add(ps);                      // PS5 berdiri, depan → +x
-    G.ledMat = basic('#1a3f9e');
-    box(ps, 1.0, 0.1, 0.8, 0, 0.05, 0, '#14111c');
-    box(ps, 0.9, 1.5, 0.38, 0, 0.85, 0, '#0e0f14');                                                         // inti hitam
-    [-1, 1].forEach((sg) => { box(ps, 0.96, 1.56, 0.16, 0, 0.88, sg * 0.27, '#f3f5f9'); box(ps, 0.03, 1.3, 0.04, 0.47, 0.88, sg * 0.14, '#2f6dff', { cast: false, mat: G.ledMat }); });   // cangkang putih + lampu biru tipis
-    box(ps, 0.04, 0.08, 0.08, 0.47, 0.35, 0, '#c9ced8', { cast: false });
-    [[10.65, 0.18], [11.35, -0.12]].forEach((pz) => { const pd = buildPad(); pd.position.set(GTV.x + 0.15, 1.68, pz[0]); pd.rotation.y = pz[1]; scene.add(pd); G.tablePads.push(pd); });   // 2 stick di atas meja
-
-    // sofa 2-seater menghadap TV (sama dengan sofa lounge, diputar 180°, warna ungu)
-    const sofa = new T.Group(); sofa.position.set(GSOFA.x, 0, GSOFA.z); sofa.rotation.y = Math.PI; scene.add(sofa);
-    box(sofa, 2.2, 0.8, 5.4, 0, 0.4, 0, '#4a3f8f'); box(sofa, 0.7, 1.9, 5.4, -0.75, 1.55, 0, '#3f3580');
-    box(sofa, 2.2, 1.5, 0.6, 0, 1.0, -2.7, '#3f3580'); box(sofa, 2.2, 1.5, 0.6, 0, 1.0, 2.7, '#3f3580');
-    box(sofa, 1.5, 0.28, 2.3, 0.3, 0.94, -1.35, '#6a5cc7'); box(sofa, 1.5, 0.28, 2.3, 0.3, 0.94, 1.35, '#6a5cc7');
-    box(sofa, 0.5, 0.9, 0.9, -0.2, 1.7, -1.8, '#ff4fa3'); box(sofa, 0.5, 0.9, 0.9, -0.2, 1.7, 1.9, '#4cc9f0');
-
-    // cahaya TV (pink-ungu) + lampu ruangan untuk malam hari
-    G.light = new T.PointLight(0xff5fb0, 0, 16, 1.4); G.light.position.set(GTV.x + 2.4, 3.8, GTV.z); scene.add(G.light);
-    addLamp(-25.8, 8.5, 7.3, 0xd9c8ff, 30, 0.9);
-    G.ready = true;
+    const sign = new T.Mesh(new T.PlaneGeometry(6.4, 1.6), new T.MeshBasicMaterial({ map: sg.tex, transparent: true })); sign.position.set(-(GM_TV.x - cx), 8.3, 0.1); back.add(sign);
+    // pot tanaman kecil di sudut + lampu lantai neon
+    box(null, 1.1, 1.0, 1.1, GM.x1 - 1.0, 0.5, GM.z1 - 1.0, '#c97b4a'); box(null, 1.5, 1.4, 1.5, GM.x1 - 1.0, 1.7, GM.z1 - 1.0, '#4fcf80'); box(null, 0.9, 0.9, 0.9, GM.x1 - 0.9, 2.7, GM.z1 - 1.1, '#6fe09a');
+    box(null, 0.14, 4.6, 0.14, GM.x0 + 0.9, 2.3, GM.z1 - 0.9, '#2b2738'); box(null, 0.24, 3.8, 0.24, GM.x0 + 0.9, 2.5, GM.z1 - 0.9, '#8a5cff', { cast: false, mat: basic('#8a5cff') });
   }
-   /* dipanggil tiap frame: TV menyala bila ada ≥1 agen duduk bermain; controller kembali ke meja saat kursinya kosong */
+  /* TV menyala bila ada ≥1 agent duduk bermain; controller meja kembali saat kursinya kosong */
   function updateGaming(t, dt) {
-    const G = gaming; if (!G.ready) return;
-    const seated = [null, null];
-    KO.TEAM.forEach((e) => { const c = chars[e.id]; if (c && c.loc.kind === 'slot' && c.loc.type === 'game' && !c.path.length) seated[c.loc.idx] = c; });
-    G.tablePads.forEach((pd, i) => { pd.visible = !seated[i]; });
-    const on = !!(seated[0] || seated[1]);
-    G.on = on;
-    G.k += ((on ? 1 : 0) - G.k) * Math.min(1, dt * 4);
-    if (!on && G.k < 0.03) G.k = 0;
-    G.screen.material = G.k > 0 ? G.matOn : G.matOff;
-    if (G.k > 0) {
-      const v = 0.12 + 0.88 * G.k; G.matOn.color.setRGB(v, v, v);                        // fade-in/out saat menyala/mati
-      if (t >= G.nextDraw) { drawGtaScreen(t); G.nextDraw = t + 0.12; }
-    }
-    G.light.intensity = G.k * 1.3;
-    G.ledMat.color.set(on ? '#59a6ff' : '#1a3f9e');
+    if (!gm.mat) return;
+    const seated = [false, false];
+    KO.TEAM.forEach((e) => { const c = chars[e.id]; if (c.loc.kind === 'slot' && c.loc.type === 'gaming' && !c.path.length && !c.dest) seated[c.loc.idx] = true; });
+    const playing = seated.filter(Boolean).length;
+    gm.level += ((playing ? 1 : 0) - gm.level) * Math.min(1, dt * 5);
+    if (gm.level < 0.01) gm.level = 0;
+    gm.mat.color.setScalar(gm.level);
+    if (gm.level > 0 && t >= gm.next) { drawTV(t); gm.next = t + 0.1; }
+    gm.light.intensity = gm.level * 0.9; gm.glow.material.opacity = gm.level * 0.32;
+    gm.ledMat.color.set(gm.level > 0.5 ? 0x46b8ff : 0x1b4f7a);
+    gm.pads.forEach((p, i) => { p.visible = !seated[i]; });
   }
-   
+
   /* ====== uap (kopi) ====== */
   let steamTex = null;
   function steamTexture() {
@@ -589,17 +536,23 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     KO.Billiards.POCKETS.forEach((p) => {
       const c = new T.Mesh(new T.CylinderGeometry(p.r * 0.9, p.r * 0.9, 0.05, 16), basic(0x10131c)); c.position.set(p.x * 1.0, CLOTH_Y + 0.17, p.z); bt.add(c);
     });
-    sim = KO.Billiards.create({ onPocket: (b) => { if (b.id === 0) game.scratch = true; else game.shotPocketed++; } });
+    sim = KO.Billiards.create({ onPocket: (b) => { if (b.id === 0) game.scratch = true; else game.pocketed.push(b.id); } });
     (function () {                                                                                      // papan skor melayang di atas meja (tampil saat 2 pemain bermain)
-      const cv = document.createElement('canvas'); cv.width = 640; cv.height = 130;
+      const cv = document.createElement('canvas'); cv.width = 640; cv.height = 170;
       const tex = new T.CanvasTexture(cv);
       const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true }));
-      sp.scale.set(5.6, 1.14, 1); sp.position.set(TBL.x, 4.6, TBL.z); sp.renderOrder = 12; sp.visible = false; scene.add(sp);
+      sp.scale.set(5.6, 1.49, 1); sp.position.set(TBL.x, 4.6, TBL.z); sp.renderOrder = 12; sp.visible = false; scene.add(sp);
       board = { sp, cv, tex, key: '' };
     })();
     const bg = new T.SphereGeometry(KO.Billiards.R, 14, 10);
+    const stripeTex = (col) => {                                                                        // bola stripe: pita warna di tengah, putih di kutub (pita menghadap ke atas lewat rotasi mesh)
+      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64; const x = cv.getContext('2d');
+      x.fillStyle = '#f6f6f2'; x.fillRect(0, 0, 128, 64); x.fillStyle = col; x.fillRect(0, 18, 128, 28);
+      return new T.CanvasTexture(cv);
+    };
     sim.balls.forEach((b) => {
-      const m = new T.Mesh(bg, new T.MeshLambertMaterial({ color: b.color })); m.castShadow = false; scene.add(m); ballMeshes.push(m);
+      const mat = b.kind === 'stripe' ? new T.MeshLambertMaterial({ map: stripeTex(b.color) }) : new T.MeshLambertMaterial({ color: b.color });
+      const m = new T.Mesh(bg, mat); m.castShadow = false; if (b.kind === 'stripe') m.rotation.x = Math.PI / 2; scene.add(m); ballMeshes.push(m);
     });
     // tongkat biliar yang dipakai pemain (dunia): ujung = titik asal, memanjang ke arah −z lokal
     cueG = new T.Group(); cueG.visible = false; scene.add(cueG);
@@ -950,7 +903,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     const mug = new T.Group(); mug.position.set(0, -2.0, 0.55); mug.visible = false; armR.add(mug);
     box(mug, 0.5, 0.6, 0.5, 0, 0, 0, '#ffffff'); box(mug, 0.4, 0.06, 0.4, 0, 0.3, 0, '#6b4423'); box(mug, 0.14, 0.3, 0.14, 0.34, 0, 0, '#ffffff');
     const phone = box(armL, 0.5, 0.08, 0.9, 0, -2.0, 0.5, '#1d2433', { cast: false }); phone.visible = false;
-    const pad = buildPad(); pad.position.set(0, 1.2, 1.3); pad.rotation.x = -0.25; pad.visible = false; body.add(pad);          // controller PS5 di antara kedua tangan (hanya saat bermain)
+    const pad = makePad(1); pad.position.set(0, 1.4, 2.05); pad.rotation.x = -0.3; pad.visible = false; body.add(pad);   // controller PS5 di depan dada (dipegang kedua tangan)
     function leg(side) {
       const p = new T.Group(); p.position.set(side * 0.5, 0, 0); root.add(p);
       box(p, 0.95, 1.7, 0.95, 0, -0.85, 0, e.pants);
@@ -974,7 +927,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
 
     const seat = seatOf(e.id), side = sideOf(e.id), ex = exitOf(e.id);
     const c = {
-      id: e.id, emp: e, root, body, head, armL, armR, legL, legR, faceMat, faces, mug, phone, tagCv, tagTex, tag, ring: selRing,
+      id: e.id, emp: e, root, body, head, armL, armR, legL, legR, faceMat, faces, mug, phone, pad, tagCv, tagTex, tag, ring: selRing,
       seat, side, exit: ex, loc: { kind: 'desk', node: 'E_' + e.id }, dest: null, path: [], res: null,
       x: seat.x, z: seat.z, rot: seat.rot, rotT: seat.rot, mode: 'work', busy: false, replying: false,
       cur: { legL: -Math.PI / 2, legR: -Math.PI / 2, armLx: -1.25, armRx: -1.25, lean: 0 },
@@ -1014,14 +967,14 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
       case 'bell':   // pengingat klien
         x.beginPath(); x.arc(0, -1 * u, 5.4 * u, Math.PI, 0); x.lineTo(6.2 * u, 4.2 * u); x.lineTo(-6.2 * u, 4.2 * u); x.closePath(); x.stroke();
         line(-2, 7, 2, 7); line(0, -8, 0, -6.4); break;
+      case 'pad':    // controller game
+        rr(x, -9 * u, -4.5 * u, 18 * u, 10 * u, 4.5 * u); x.stroke(); line(-5.5, 0.5, -2.5, 0.5); line(-4, -1, -4, 2);
+        x.beginPath(); x.arc(3.2 * u, -0.5 * u, 0.9 * u, 0, 7); x.fill(); x.beginPath(); x.arc(5.4 * u, 1.8 * u, 0.9 * u, 0, 7); x.fill(); break;
       case 'cup':
         rr(x, -5.5 * u, -1.5 * u, 9.5 * u, 8.5 * u, 1.5 * u); x.stroke(); x.beginPath(); x.arc(5.2 * u, 2.4 * u, 2.6 * u, -1.3, 1.3); x.stroke();
         line(-2.5, -3.5, -2.5, -6); line(0.5, -3.5, 0.5, -6.5); break;
       case 'ball':
         x.beginPath(); x.arc(0, 0, 7.5 * u, 0, 7); x.stroke(); x.beginPath(); x.arc(0, 0, 3 * u, 0, 7); x.fill(); break;
-     case 'pad':    // gamepad
-        rr(x, -8.5 * u, -4.5 * u, 17 * u, 10 * u, 4.5 * u); x.stroke(); line(-4.6, -1.2, -4.6, 2.8); line(-6.6, 0.8, -2.6, 0.8);
-        [[4, -0.6], [6, 1.4]].forEach((pp) => { x.beginPath(); x.arc(pp[0] * u, pp[1] * u, 0.95 * u, 0, 7); x.fill(); }); break;
       case 'chat':
         rr(x, -8 * u, -6.5 * u, 16 * u, 11 * u, 3 * u); x.stroke(); line(-3, 4.5, -4.5, 8); line(-4.5, 8, 0, 4.5);
         [-3.5, 0, 3.5].forEach((dx) => { x.beginPath(); x.arc(dx * u, -1 * u, 0.9 * u, 0, 7); x.fill(); }); break;
@@ -1031,7 +984,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     x.restore();
   }
   const ROLE_ICON = { lennon: 'bulb', ringo: 'keys', paul: 'clap', george: 'lens', bhola: 'book', adit: 'bell' };
-  function slotIcon(type) { return type === 'coffee' || type === 'water' ? 'cup' : type === 'billiard' ? 'ball' : type === 'meeting' || type === 'board' ? 'chat' : 'zzz'; }
+  function slotIcon(type) { return type === 'gaming' ? 'pad' : type === 'coffee' || type === 'water' ? 'cup' : type === 'billiard' ? 'ball' : type === 'meeting' || type === 'board' ? 'chat' : 'zzz'; }
   function iconOf(c) {
     const working = c.mode === 'work' || c.busy;
     if (c.dest) {
@@ -1075,11 +1028,11 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     stand:    { legL: 0, legR: 0, armLx: 0, armRx: 0, lean: 0 },
     sofa:     { legL: -Math.PI / 2, legR: -Math.PI / 2, armLx: -1.15, armRx: -0.5, lean: 0 },
     coffee:   { legL: 0, legR: 0, armLx: 0, armRx: -1.0, lean: 0 },
-    billiard: { legL: 0, legR: 0, armLx: -1.83, armRx: -1.83, lean: 0.55 },  // tangan setinggi bibir meja (tongkat di atas kain, bukan di bawah meja)
-    game:     { legL: -Math.PI / 2, legR: -Math.PI / 2, armLx: -1.1, armRx: -1.1, lean: 0.12 }   // duduk di sofa, kedua tangan memegang controller
+    gaming:   { legL: -Math.PI / 2, legR: -Math.PI / 2, armLx: -1.2, armRx: -1.2, lean: 0.1 },   // duduk, kedua tangan memegang controller
+    billiard: { legL: 0, legR: 0, armLx: -1.83, armRx: -1.83, lean: 0.55 }   // tangan setinggi bibir meja (tongkat di atas kain, bukan di bawah meja)
   };
   function setPose(c, name) { Object.assign(c.tgt, POSE[name]); }
-  function props(c, name) { c.mug.visible = name === 'coffee'; c.phone.visible = name === 'sofa'; }
+  function props(c, name) { c.mug.visible = name === 'coffee'; c.phone.visible = name === 'sofa'; c.pad.visible = name === 'gaming'; }
   function setMood(c, m) { if (c.mood !== m) { c.mood = m; c.faceMat.map = c.faces[m]; } }
   function yawTo(c, x, z) { let d = Math.atan2(x - c.x, z - c.z) - c.rot; d = Math.atan2(Math.sin(d), Math.cos(d)); return clamp(d, -1.2, 1.2); }
 
@@ -1089,9 +1042,10 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
   /* titik tujuan istirahat: node jalur + titik akhir. kapasitas: kopi 2, sofa 2, biliar 1 */
   const SLOT = {
     coffee: [{ node: 'C_hub', pts: [[PANTRY.x - 0.8, PANTRY.z + 1.9]], pose: 'coffee', rot: Math.PI }, { node: 'C_hub', pts: [[PANTRY.x + 0.8, PANTRY.z + 1.9]], pose: 'coffee', rot: Math.PI }],
+    gaming: [0, 1].map((i) => ({ node: 'G_pre', pts: [[GM_SEAT_X[i], GM_FRONT_Z], [GM_SEAT_X[i], GM_SEAT_Z]], pose: 'gaming', rot: 0 })),   // sofa 2-seater, menghadap TV (+z)
     sofa: [{ node: 'S_pre', pts: [[SOFA.x + 2.2, SOFA.z + 1.35], [SOFA.x + 0.45, SOFA.z + 1.35]], pose: 'sofa', rot: Math.PI / 2 }, { node: 'S_pre', pts: [[SOFA.x + 2.2, SOFA.z - 1.35], [SOFA.x + 0.45, SOFA.z - 1.35]], pose: 'sofa', rot: Math.PI / 2 }],
-    billiard: [{ node: 'B_E', pts: [[TBL.x + 4.9, TBL.z - 0.9]], pose: 'stand', rot: -Math.PI / 2 },                                       // pemain 1: ujung timur meja
-               { node: 'B_E', pts: () => ring.path(KO.nav.pos('B_E'), { x: TBL.x - 4.9, z: TBL.z }), pose: 'stand', rot: Math.PI / 2 }],   // pemain 2: ujung barat (lewat jalur keliling)
+    billiard: [{ node: 'B_E', pts: () => ring.path(KO.nav.pos('B_E'), { x: TBL.x - 4.9, z: TBL.z }), pose: 'stand', rot: Math.PI / 2 },    // pemain 1: tanda X di ujung barat meja (atas), menghadap cue ball & susunan bola target — break shot dari sini
+               { node: 'B_E', pts: [[TBL.x + 4.9, TBL.z - 0.9]], pose: 'stand', rot: -Math.PI / 2 }],                                      // pemain 2: ujung timur (sisi susunan bola)
     water: [{ node: 'C_hub', pts: [[WATER.x, WATER.z + 2.4]], pose: 'coffee', rot: Math.PI }],                       // jalan-jalan: ambil air di dispenser
     board: [{ node: 'M_hub', pts: [[12.1, -3.0], [12.1, BOARD_Z], [14.4, BOARD_Z]], pose: 'stand', rot: Math.PI },   // jalan-jalan: lihat papan task (ruang meeting)
             { node: 'M_hub', pts: [[12.1, -3.0], [12.1, BOARD_Z], [17.2, BOARD_Z]], pose: 'stand', rot: Math.PI }]
@@ -1110,12 +1064,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
       { node: 'M_hub', pts: [[mx + 2.4, mz + 3.4]], pose: 'stand', rot: Math.PI }                                      // berdiri (agen ke-7), kanan
     ];
   })();
-    /* Gaming Room: 2 kursi sofa menghadap TV (−x). Masuk lewat celah pintu dinding kiri → sisi utara sofa → depan sofa (antara TV dan sofa). */
-  SLOT.game = [
-    { node: 'G_pre', pts: [[GSOFA.x - 2.2, GSOFA.z - 1.35], [GSOFA.x - 0.45, GSOFA.z - 1.35]], pose: 'game', rot: -Math.PI / 2 },
-    { node: 'G_pre', pts: [[GSOFA.x - 2.2, GSOFA.z + 1.35], [GSOFA.x - 0.45, GSOFA.z + 1.35]], pose: 'game', rot: -Math.PI / 2 }
-  ];
-  const occ = { coffee: [null, null], sofa: [null, null], billiard: [null, null], water: [null], board: [null, null], meeting: [null, null, null, null, null, null, null] };
+  const occ = { coffee: [null, null], sofa: [null, null], gaming: [null, null], billiard: [null, null], water: [null], board: [null, null], meeting: [null, null, null, null, null, null, null] };
 
   function buildNav() {
     const N = KO.nav;
@@ -1123,6 +1072,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     N.addNode('R_N', 17.2, ZB); N.addNode('M_hub', 14.2, ZB); N.addNode('R_S', 17.2, ZF);
     N.addNode('C_hub', PANTRY.x, -6.0);
     N.addNode('S_hub', -10.2, -1.3); N.addNode('S_pre', SOFA.x + 2.2, -1.6);
+    N.addNode('G_door', -16.2, 11.7); N.addNode('G_in', -16.2, 14.7); N.addNode('G_side', -12.0, 15.3); N.addNode('G_pre', -12.0, GM_FRONT_Z);   // Gaming Room: pintu → masuk → sisi kanan sofa → depan sofa
     N.addNode('B_E', TBL.x + 4.9, TBL.z);                                              // sisi timur jalur keliling meja biliar
     KO.TEAM.forEach((e) => { const x = exitOf(e.id); N.addNode('E_' + e.id, x.x, x.z); });
     N.chain(['A_W', 'E_mili', 'E_lennon', 'E_ringo', 'A_M', 'E_bhola', 'M_hub', 'R_N', 'R_S', 'E_adit', 'E_george', 'F_M', 'E_paul', 'F_W']);   // lorong mengelilingi blok meja 3×2 (urut x di lorong belakang lalu lorong depan)
@@ -1130,7 +1080,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     N.link('A_M', 'C_hub');                                                            // pantry
     N.link('A_W', 'S_hub'); N.link('S_hub', 'S_pre');                                  // lounge (lewat celah sekat kaca)
     N.link('F_W', 'B_E');                                                              // biliar
-    N.link('A_W', 'G_a'); N.link('G_a', 'F_W'); N.chain(['G_a', 'G_m', 'G_door', 'G_in', 'G_n', 'G_pre']);      // Gaming Room (lewat celah pintu dinding kiri)
+    N.link('F_W', 'G_door'); N.chain(['G_door', 'G_in', 'G_side', 'G_pre']);           // Gaming Room
   }
 
   function destDesk(c) { return { kind: 'desk', node: 'E_' + c.id, fwd: [{ x: c.side.x, z: c.side.z }, { x: c.seat.x, z: c.seat.z }], pose: 'desk', rot: c.seat.rot }; }
@@ -1167,8 +1117,9 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     if (d.kind === 'desk') { c.x = c.seat.x; c.z = c.seat.z; }
     else if (d.kind === 'slot' && d.type === 'billiard') {
       c.bil = { phase: 'plan', t: t + rand(0.5, 1.2), t0: 0, shot: null };
-      if (occ.billiard[1 - d.idx]) { game.turn = 1 - d.idx; game.score = [0, 0]; }                    // lawan sudah ada: pertandingan baru, lawan jalan duluan
-      else { game.turn = d.idx; game.score = [0, 0]; }
+      game.score = [0, 0]; game.groups = [null, null]; game.open = true; game.inHand = false; game.over = null; game.msg = '';   // pertandingan baru
+      game.needRack = !sim.isFresh();                                                                  // meja dirak ulang begitu bola berhenti
+      game.turn = occ.billiard[1 - d.idx] ? 1 - d.idx : d.idx;
     }
     else if (d.kind === 'visit' && c.visit) { c.visit.until = t + rand(6, 10); const p = chars[c.visit.partner]; if (p) p.talkTo = c.id; }
   }
@@ -1177,9 +1128,9 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
 
   /* pilih aktivitas istirahat secara acak, lalu bertahan DWELL detik sebelum pindah */
   function startActivity(c, t, exclude) {
-    const free = ['coffee', 'sofa', 'billiard'].filter((ty) => ty !== exclude && occ[ty].some((o) => o === null));
+    const free = ['coffee', 'sofa', 'gaming', 'billiard'].filter((ty) => ty !== exclude && occ[ty].some((o) => o === null));
     if (!free.length) { if (exclude) c.until = t + rand(30, 60); else c.pickAt = t + rand(10, 20); return; }
-    const w = free.map((ty) => (ty === 'billiard' ? (occ.billiard.some((o) => o) ? 2.5 : 1.2) : 1)), sum = w.reduce((a, b) => a + b, 0);
+    const w = free.map((ty) => (ty === 'billiard' ? (occ.billiard.some((o) => o) ? 2.5 : 1.2) : ty === 'gaming' ? (occ.gaming.some((o) => o) ? 2.2 : 1.1) : 1)), sum = w.reduce((a, b) => a + b, 0);
     let r = Math.random() * sum, k = 0; while (k < free.length - 1 && r > w[k]) { r -= w[k]; k++; }
     const ty = free[k], idx = occ[ty].findIndex((o) => o === null);
     release(c); occ[ty][idx] = c.id; c.res = { type: ty, idx }; c.until = t + rand(DWELL.min, DWELL.max);
@@ -1233,14 +1184,14 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
   /* ====== ambient roaming: jalan-jalan santai acak (kopi, dispenser, sofa, papan task, meja rekan) ====== */
   const ROAM = { gapMin: 300, gapMax: 600, maxTotal: 60, maxParallel: 2 };   // detik: jeda antar-aktivitas per orang, durasi total maksimum, orang berjalan bersamaan
   S.setRoam = function (o) { Object.assign(ROAM, o || {}); };
-  const ROAM_STAY = { coffee: [10, 22], water: [6, 12], sofa: [14, 26], board: [8, 16], visit: [7, 14] };
+  const ROAM_STAY = { coffee: [10, 22], water: [6, 12], sofa: [14, 26], gaming: [16, 30], board: [8, 16], visit: [7, 14] };
   function legLen(c, dest) {
     const pts = leavePts(c).concat(KO.nav.route(c.loc.node, dest.node)).concat(dest.fwd);
     let x = c.x, z = c.z, L = 0; pts.forEach((p) => { L += Math.hypot(p.x - x, p.z - z); x = p.x; z = p.z; });
     return L;
   }
   function planRoam(c, t) {
-    const kinds = ['coffee', 'water', 'sofa', 'board', 'visit'].sort(() => Math.random() - 0.5);
+    const kinds = ['coffee', 'water', 'sofa', 'gaming', 'board', 'visit'].sort(() => Math.random() - 0.5);
     for (const kd of kinds) {
       let dest = null, partner = null, idx = -1;
       if (kd === 'visit') {
@@ -1296,12 +1247,110 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
 
   /* ---- biliar: bidik → tarik → sodok → bola bergerak/memantul/masuk lubang ---- */
   const K_STAND = 3.87, CUE_Y = 1.78;
-  function standPos(sh, g) { const d = sh.d, P = sh.P; return { x: TBL.x + P.x - d.x * (g + K_STAND) - 0.87 * d.z, z: TBL.z + P.z - d.z * (g + K_STAND) + 0.87 * d.x }; }
-  function planShot() {
-    const cb = sim.cue(), P = { x: cb.x, z: cb.z }, sgn = P.z >= 0 ? -1 : 1, cands = [];
-    sim.balls.forEach((b, i) => { if (!i || b.state !== 'on') return; const vz = (b.z - P.z) * sgn; if (vz < 0.25) return; const a = Math.atan2(b.x - P.x, vz); if (Math.abs(a) <= 0.5) cands.push(a); });
-    const a = cands.length ? cands[Math.floor(Math.random() * cands.length)] : rand(-0.5, 0.5);
-    return { P, d: { x: Math.sin(a), z: sgn * Math.cos(a) }, speed: rand(4.5, 8.5) };
+  const K_BREAK = 3.0;     // jarak berdiri saat break: pemain tetap di sekitar tanda X (ujung barat meja), bukan mundur jauh
+  function standPos(sh, g) { const d = sh.d, P = sh.P, K = sh.brk ? K_BREAK : K_STAND; return { x: TBL.x + P.x - d.x * (g + K) - 0.87 * d.z, z: TBL.z + P.z - d.z * (g + K) + 0.87 * d.x }; }
+  /* kondisi awal rak: cue ball di titik awal & ketiga baris bola target utuh di tempatnya → tembakan pertama = BREAK */
+  function atBreak() { const cb = sim.cue(); return sim.isFresh() && Math.abs(cb.x + 1.6) < 0.03 && Math.abs(cb.z) < 0.03; }
+  /* bola yang boleh dibidik pemain idx saat ini (aturan 8-ball) */
+  function legalBalls(idx) {
+    const on = sim.balls.filter((b) => b.id && b.state === 'on');
+    if (game.open) return on.filter((b) => b.id !== 8);
+    const mine = on.filter((b) => b.kind === game.groups[idx]);
+    return mine.length ? mine : on.filter((b) => b.id === 8);
+  }
+  /* ghost-ball: cari tembakan (bola target → lubang) yang lurus, tidak terhalang, dan masih dalam sudut berdiri pemain (±z) */
+  function bestPocketShot(C, targets, maxA) {
+    const r1 = pocketShotSide(C, targets, maxA, C.z >= 0 ? -1 : 1), r2 = pocketShotSide(C, targets, maxA, C.z >= 0 ? 1 : -1);   // sisi dekat diutamakan; sisi seberang boleh bila lebih baik
+    if (r2) r2.score -= 0.25; return r1 && (!r2 || r1.score >= r2.score) ? r1 : r2;
+  }
+  function pocketShotSide(C, targets, maxA, sgn) {
+    const R = KO.Billiards.R, out = [];
+    const blocked = (ax, az, bx, bz, skip) => {
+      const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+      return sim.balls.some((o) => {
+        if (o.state !== 'on' || o.id === 0 || skip.indexOf(o.id) >= 0) return false;
+        const u = clamp(((o.x - ax) * dx + (o.z - az) * dz) / L2, 0, 1);
+        return Math.hypot(o.x - (ax + u * dx), o.z - (az + u * dz)) < 2 * R * 0.97;
+      });
+    };
+    targets.forEach((T) => KO.Billiards.POCKETS.forEach((p) => {
+      let tx = p.x - T.x, tz = p.z - T.z; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+      const G = { x: T.x - tx * 2 * R, z: T.z - tz * 2 * R };
+      let cx = G.x - C.x, cz = G.z - C.z; const cl = Math.hypot(cx, cz); if (cl < 0.2) return; cx /= cl; cz /= cl;
+      const cut = cx * tx + cz * tz; if (cut < 0.35) return;                                    // sudut potong terlalu tajam
+      const vz = cz * sgn, a = Math.atan2(cx, vz); if (vz <= 0 || Math.abs(a) > maxA) return;   // di luar jangkauan berdiri pemain
+      if (Math.abs(G.x) > sim.HX - 0.1 || Math.abs(G.z) > sim.HZ - 0.1) return;
+      if (!standOK(C, { x: cx, z: cz })) return;                                                   // posisi berdiri harus di luar meja
+      if (blocked(C.x, C.z, G.x, G.z, [T.id]) || blocked(T.x, T.z, p.x, p.z, [T.id])) return;
+      out.push({ a, sgn, T, cut, dist: cl + tl, score: cut - 0.12 * (cl + tl) + Math.random() * 0.15 });
+    }));
+    return out.sort((u, v) => v.score - u.score)[0] || null;
+  }
+  const standOK = (P, d) => [0, 0.45, 1.4].every((g) => { const s = standPos({ d, P }, g), rx = s.x - TBL.x, rz = s.z - TBL.z; return !(Math.abs(rx) < 3.7 && Math.abs(rz) < 2.2) && s.z < ROOM.z1 - 0.8 && s.z > ROOM.z0 + 0.8; });   // di semua fase sodok (g=0 paling dekat)   // berdiri di luar meja
+  function directShot(P, targets, maxA) {                                                        // tembakan langsung ke bola legal (tanpa target lubang), jalur bersih & posisi berdiri di luar meja
+    const R = KO.Billiards.R, cs = [];
+    [P.z >= 0 ? -1 : 1, P.z >= 0 ? 1 : -1].forEach((sg, si) => targets.forEach((t) => {
+      const vz = (t.z - P.z) * sg, a = Math.atan2(t.x - P.x, vz); if (vz <= 0.25 || Math.abs(a) > maxA) return;
+      const d = { x: Math.sin(a), z: sg * Math.cos(a) }; if (!standOK(P, d)) return;
+      const dx = t.x - P.x, dz = t.z - P.z, L2 = dx * dx + dz * dz;
+      const blk = sim.balls.some((o) => { if (o.state !== 'on' || !o.id || o.id === t.id) return false; const u = clamp(((o.x - P.x) * dx + (o.z - P.z) * dz) / L2, 0, 1); return Math.hypot(o.x - (P.x + u * dx), o.z - (P.z + u * dz)) < 2 * R * 0.97; });
+      if (!blk) cs.push({ a, sg, pen: si, rnd: Math.random() });
+    }));
+    return cs.sort((u, v) => u.pen - v.pen || u.rnd - v.rnd)[0] || null;
+  }
+  function planShot(idx) {
+    if (atBreak()) { const a = rand(-0.03, 0.03); return { P: { x: sim.cue().x, z: sim.cue().z }, d: { x: Math.cos(a), z: Math.sin(a) }, speed: rand(7.5, 9), brk: true, idx }; }   // break: dari tanda X lurus ke arah susunan bola
+    const targets = legalBalls(idx), onEight = targets.length && targets.every((t) => t.id === 8);
+    if (game.inHand) {                                                                           // ball-in-hand: coba beberapa titik, ambil yang punya tembakan masuk terbaik
+      let best = null;
+      let safe = null;
+      for (let k = 0; k < 40; k++) {
+        const p = sim.freeSpot(-2.6, 2.4), r = bestPocketShot(p, targets, 0.5);
+        if (r && (!best || r.score > best.r.score)) best = { p, r };
+        if (!safe && !r && directShot(p, targets, 0.5)) safe = p;
+      }
+      const p = best ? best.p : safe || sim.freeSpot(-2.6, 0.4); sim.placeCue(p.x, p.z); game.inHand = false;
+    }
+    const cb = sim.cue(), P = { x: cb.x, z: cb.z };
+    let sgn = P.z >= 0 ? -1 : 1, r = bestPocketShot(P, targets, 0.5), a, speed;
+    let tag = 'P';
+    if (r) {
+      sgn = r.sgn;
+      a = r.a + (Math.random() < 0.18 ? rand(-0.07, 0.07) : rand(-0.012, 0.012));              // sesekali meleset tipis
+      speed = clamp(3.6 + r.dist * 0.95, 4.2, 8.2);
+    } else {                                                                                     // tak ada tembakan lurus: dorong bola legal terdekat (safety)
+      const c = directShot(P, targets, 1.3);
+      if (c) { a = c.a; sgn = c.sg; tag = 'S'; }
+      else {                                                                                       // acak, tapi posisi berdiri harus valid (di luar meja & di dalam ruangan)
+        tag = 'R'; a = 0;
+        for (let k = 0; k < 40; k++) { const a1 = rand(-0.6, 0.6), sg1 = k % 2 ? 1 : -1; if (standOK(P, { x: Math.sin(a1), z: sg1 * Math.cos(a1) })) { a = a1; sgn = sg1; break; } }
+      }
+      speed = rand(3.4, 5.5);
+    }
+    return { P, d: { x: Math.sin(a), z: sgn * Math.cos(a) }, speed, idx, onEight, tag };
+  }
+  const SHORT = { solid: 'SOLID', stripe: 'STRIPE' };
+  function remaining(kind) { return sim.balls.filter((b) => b.kind === kind && b.state !== 'gone').length; }
+  function resolveShot(c, idx, other, t) {                                                       // aturan 8-ball setelah semua bola berhenti
+    const sh = c.bil.shot, mine = game.open ? null : game.groups[idx];
+    const res = KO.Billiards.resolve({ groups: game.groups, open: game.open }, { idx, brk: !!sh.brk, first: sim.firstContact(), pocketed: game.pocketed.slice(), scratch: game.scratch, onEight: !!sh.onEight });
+    const nm = c.emp.name;
+    game.inHand = false; game.msg = '';
+    if (res.assign) { game.groups = res.assign; game.open = false; game.msg = nm + ' = ' + SHORT[res.assign[idx]]; }
+    if (res.rerack) { sim.rack(); game.needRack = false; game.turn = idx; game.msg = res.reason; c.cheerUntil = 0; return { cont: true, wait: 2.2 }; }
+    if (res.winner !== null) {
+      const wid = res.winner === idx ? c.id : occ.billiard[res.winner], wc = wid && chars[wid], wn = wc ? wc.emp.name : (res.winner === idx ? nm : 'Lawan');
+      game.score[res.winner]++; game.over = { t: t + 4.6, w: res.winner }; game.msg = wn + ' MENANG — ' + res.reason;
+      if (wc) wc.cheerUntil = t + 4.4;
+      return { cont: false, wait: 0 };
+    }
+    if (res.foul) { game.msg = 'FOUL: ' + res.reason; game.inHand = true; }
+    else if (!res.assign && res.cont) game.msg = '';
+    if (other) game.turn = res.next === idx ? idx : 1 - idx;
+    else if (res.foul) game.inHand = true;
+    const cont = !res.foul && res.cont;
+    if (cont) c.cheerUntil = t + 1.4;
+    return { cont, wait: res.foul ? 1.2 : (cont ? 1.6 : 0) };
   }
   function applyStroke(c, b, g, dt) {
     const sh = b.shot, p = standPos(sh, g), phi = Math.atan2(sh.d.x, sh.d.z);
@@ -1309,7 +1358,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     cueG.visible = true; cueG.rotation.y = phi;
     cueG.position.set(TBL.x + sh.P.x - sh.d.x * (KO.Billiards.R + g), CUE_Y, TBL.z + sh.P.z - sh.d.z * (KO.Billiards.R + g));
   }
-  function homeOf(idx) { return idx === 1 ? { x: TBL.x - 4.9, z: TBL.z, rot: Math.PI / 2 } : { x: TBL.x + 4.9, z: TBL.z - 0.9, rot: -Math.PI / 2 }; }
+  function homeOf(idx) { return idx === 0 ? { x: TBL.x - 4.9, z: TBL.z, rot: Math.PI / 2 } : { x: TBL.x + 4.9, z: TBL.z - 0.9, rot: -Math.PI / 2 }; }
   /* biliar 2 pemain: bergiliran. Pemain yang menunggu berdiri di ujung mejanya; kena giliran lagi bila bola masuk, ganti giliran bila meleset/foul.
      game.shooter = kunci: hanya satu orang yang membidik/menembak pada satu waktu. Bila lawan pergi, yang tersisa bermain sendiri. */
   function billiardUpdate(c, dt, t) {
@@ -1318,6 +1367,12 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     switch (b.phase) {
       case 'plan': {
         if (c.path.length) return;
+        if (game.over && t < game.over.t) { const h = homeOf(idx); if (Math.hypot(c.x - h.x, c.z - h.z) > 0.35) c.path = ring.path({ x: c.x, z: c.z }, h); else c.rotT = h.rot; return; }   // game selesai: kembali ke ujung meja, rayakan
+        if (game.over || (game.needRack && !game.shooter && sim.settled())) {                // rak baru: pemain 1 break lebih dulu, grup direset
+          if (!game.shooter && sim.settled()) { sim.rack(); game.over = null; game.needRack = false; game.groups = [null, null]; game.open = true; game.inHand = false; game.msg = ''; game.turn = 0; }
+          else return;
+        }
+        if (other && occ.billiard[0] && atBreak() && !game.shooter) game.turn = 0;      // rak baru: pemain 1 (yang berdiri di tanda X) yang break lebih dulu
         const myTurn = !other || game.turn === idx;
         if (!myTurn || (game.shooter && game.shooter !== c.id)) {            // belum giliranku: kembali ke ujung meja & menonton
           const h = homeOf(idx);
@@ -1326,7 +1381,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
         }
         if (t < b.t || !sim.settled() || sim.cue().state !== 'on') return;
         game.shooter = c.id;
-        b.shot = planShot(); c.rotT = Math.atan2(b.shot.d.x, b.shot.d.z);
+        b.shot = planShot(idx); c.rotT = Math.atan2(b.shot.d.x, b.shot.d.z);
         c.path = ring.path({ x: c.x, z: c.z }, standPos(b.shot, 0.45)); b.phase = 'walk'; return;
       }
       case 'walk': if (!c.path.length) { b.phase = 'aim'; b.t0 = t; b.dur = rand(1.3, 2.3); } return;
@@ -1334,17 +1389,15 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
       case 'pull': applyStroke(c, b, lerp(0.45, 1.15, ease((t - b.t0) / 0.55)), dt); if (t - b.t0 > 0.7) { b.phase = 'stroke'; b.t0 = t; } return;
       case 'stroke': {
         const k = clamp((t - b.t0) / 0.12, 0, 1); applyStroke(c, b, lerp(1.15, 0, k * k), dt);
-        if (k >= 1) { game.shotPocketed = 0; game.scratch = false; sim.shoot(b.shot.d.x, b.shot.d.z, b.shot.speed); b.phase = 'follow'; b.t0 = t; }
+        if (k >= 1) { game.pocketed = []; game.scratch = false; game.msg = ''; sim.shoot(b.shot.d.x, b.shot.d.z, b.shot.speed); b.phase = 'follow'; b.t0 = t; }
         return;
       }
       case 'follow': applyStroke(c, b, lerp(0, 0.3, ease((t - b.t0) / 0.7)), dt); if (t - b.t0 > 0.9) { b.phase = 'wait'; b.t0 = t; cueG.visible = false; } return;
       case 'wait':
         if (sim.settled() || t - b.t0 > 14) {
-          const scored = game.shotPocketed > 0 && !game.scratch;
-          if (scored) { c.cheerUntil = t + 1.6; game.score[idx] += game.shotPocketed; }      // masuk → tembak lagi
-          else if (other) game.turn = 1 - idx;                                              // meleset / cue ball masuk (foul) → giliran lawan
+          const r = resolveShot(c, idx, other, t);                                           // aturan 8-ball: masuk legal → lanjut; meleset/foul → lawan (ball-in-hand bila foul)
           game.shooter = null;
-          b.phase = 'plan'; b.t = t + rand(0.8, 1.8) + (scored ? 1.6 : 0);
+          b.phase = 'plan'; b.t = t + rand(0.8, 1.8) + r.wait;
         }
     }
   }
@@ -1352,19 +1405,26 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     if (!board) return;
     const a = occ.billiard[0] && chars[occ.billiard[0]], d = occ.billiard[1] && chars[occ.billiard[1]], on = !!(a && d);
     board.sp.visible = on; if (!on) return;
-    const key = a.id + d.id + game.score.join(',') + game.turn;
+    const rem = ['solid', 'stripe'].map(remaining), key = a.id + d.id + game.score.join(',') + game.turn + game.groups.join('') + rem.join('') + game.msg + game.inHand;
     if (key === board.key) return; board.key = key;
     const x = board.cv.getContext('2d'), w = board.cv.width, h = board.cv.height;
     x.clearRect(0, 0, w, h);
     x.shadowColor = 'rgba(0,0,0,.28)'; x.shadowBlur = 10; x.shadowOffsetY = 3;
     x.fillStyle = 'rgba(255,255,255,.97)'; rr(x, 14, 14, w - 28, h - 34, 40); x.fill(); x.shadowColor = 'transparent';
-    x.font = '600 40px Fredoka, "Comic Sans MS", system-ui'; x.textBaseline = 'middle';
+    x.font = '600 38px Fredoka, "Comic Sans MS", system-ui'; x.textBaseline = 'middle';
     [[a, 0], [d, 1]].forEach(([c, i]) => {
-      const cx = i ? w - 40 : 40;
-      x.fillStyle = c.emp.color; x.beginPath(); x.arc(i ? w - 50 : 50, h / 2 - 8, game.turn === i ? 20 : 14, 0, 7); x.fill();
-      x.fillStyle = '#1d2433'; x.textAlign = i ? 'right' : 'left'; x.fillText(c.emp.name, i ? w - 82 : 82, h / 2 - 6);
+      x.fillStyle = c.emp.color; x.beginPath(); x.arc(i ? w - 50 : 50, 52, game.turn === i ? 20 : 14, 0, 7); x.fill();
+      x.fillStyle = '#1d2433'; x.textAlign = i ? 'right' : 'left'; x.fillText(c.emp.name, i ? w - 82 : 82, 54);
+      const g = game.groups[i];                                                                  // grup + sisa bola
+      x.font = '600 28px Fredoka, system-ui'; x.fillStyle = '#4a5468';
+      x.fillText(g ? SHORT[g] + ' · sisa ' + remaining(g) : 'OPEN', i ? w - 50 + 20 : 50 - 20 + 0, 98);
+      x.font = '600 38px Fredoka, "Comic Sans MS", system-ui';
     });
-    x.font = '700 56px Fredoka, system-ui'; x.textAlign = 'center'; x.fillStyle = '#1d2433'; x.fillText(game.score[0] + ' : ' + game.score[1], w / 2, h / 2 - 6);
+    x.font = '700 54px Fredoka, system-ui'; x.textAlign = 'center'; x.fillStyle = '#1d2433'; x.fillText(game.score[0] + ' : ' + game.score[1], w / 2, 54);
+    if (game.msg || game.inHand) {
+      x.font = '600 27px Fredoka, system-ui'; x.fillStyle = /FOUL/.test(game.msg) ? '#d62839' : /MENANG/.test(game.msg) ? '#1f8f5a' : '#1d2433';
+      x.textAlign = 'center'; x.fillText(game.msg, w / 2, 132, w - 70);
+    }
     board.tex.needsUpdate = true;
   }
   function syncBalls() {
@@ -1386,13 +1446,11 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
       }
     }
   }
-   /* batas jalan: ruang utama + Gaming Room; dinding kiri hanya bisa dilewati lewat celah pintu */
-  function clampWalk(c, nx, nz) {
-    const door = nz > DOOR.z0 + 0.45 && nz < DOOR.z1 - 0.45, annex = c.x < ROOM.x0;
-    if (Math.abs(nx - ROOM.x0) < 0.9 && !door) nx = annex ? ROOM.x0 - 0.9 : ROOM.x0 + 0.9;
-    if (nx < ROOM.x0 - 0.9 || (annex && nx < ROOM.x0)) { nx = Math.max(nx, GAME.x0 + 0.9); nz = clamp(nz, GAME.z0 + 0.9, GAME.z1 - 0.9); }
-    else { nx = Math.min(nx, ROOM.x1 - 0.9); nz = clamp(nz, ROOM.z0 + 0.9, ROOM.z1 - 0.9); }
-    c.x = nx; c.z = nz;
+  /* batas jalan: kantor utama + Gaming Room (hanya lewat bukaan pintu) */
+  function clampWorld(x, z) {
+    const inGX = x > GM.x0 + 0.9 && x < GM.x1 - 0.9, door = x > GM_DOOR.x0 + 0.3 && x < GM_DOOR.x1 - 0.3;
+    if (inGX && (z > ROOM.z1 + 0.6 || (z > ROOM.z1 - 0.9 && door))) return { x: clamp(x, GM.x0 + 0.9, GM.x1 - 0.9), z: clamp(z, ROOM.z0 + 0.9, GM.z1 - 0.9) };
+    return { x: clamp(x, ROOM.x0 + 0.9, ROOM.x1 - 0.9), z: clamp(z, ROOM.z0 + 0.9, ROOM.z1 - 0.9) };
   }
   function avoidOthers(c, dt, step, hx, hz, x0, z0) {
     if (c.ghost > 0) { c.ghost -= dt; return; }     // jaring pengaman: bila buntu, sebentar boleh lewat agar tidak macet permanen
@@ -1407,7 +1465,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     }
     if (hit) {
       const k = Math.min(1, dt * 20); let nx = c.x + px * k, nz = c.z + pz * k;
-      c.x = clamp(nx, ROOM.x0 + 0.9, ROOM.x1 - 0.9); c.z = clamp(nz, ROOM.z0 + 0.9, ROOM.z1 - 0.9);
+      const q = clampWorld(nx, nz); c.x = q.x; c.z = q.z;
       pushOutOfFurniture(c);
       if (c.z < -3.4 && Math.abs(c.x - GLASS_X1) < 0.5) c.x = c.x >= GLASS_X1 ? GLASS_X1 + 0.5 : GLASS_X1 - 0.5;           // jangan terdorong menembus sekat kaca
       if (c.z < -2.4 && Math.abs(c.x - GLASS_X2) < 0.5) c.x = c.x >= GLASS_X2 ? GLASS_X2 + 0.5 : GLASS_X2 - 0.5;
@@ -1443,7 +1501,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
 
     let legLx = c.cur.legL, legRx = c.cur.legR, aL = c.cur.armLx, aR = c.cur.armRx, headY = 0, headX = 0, bob = 0, lean = c.cur.lean;
     const ph = t + c.phase, kind = c.loc.kind;
-    let sleeping = false, cheering = t < c.cheerUntil;
+    let sleeping = false, cheering = t < c.cheerUntil, padHold = false;
     if (moving) {
       const sw = Math.sin(t * 9 + c.phase);
       legLx = sw * 0.8; legRx = -sw * 0.8; aL = -sw * 0.7; aR = sw * 0.7; bob = Math.abs(sw) * 0.08;
@@ -1469,11 +1527,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
       if (ty === 'board') { headX = 0.05; headY = Math.sin(ph * 0.5) * 0.25; aR = -0.35 + Math.sin(ph * 0.9) * 0.1; }
       else if (ty === 'coffee' || ty === 'water') { const cyc = ph % 5, sip = cyc > 3 && cyc < 4.4; aR = sip ? -2.0 : -1.05; headX = sip ? -0.15 : 0; headY = Math.sin(ph * 0.5) * 0.3; }
       else if (ty === 'sofa') { headX = 0.25; headY = Math.sin(ph * 0.6) * 0.15; bob = Math.max(0, Math.sin(ph * 1.3)) * 0.02; aR = -0.9 + Math.sin(ph * 6) * 0.03; }
-      else if (ty === 'game') {                              // main PS5: tatap TV, jempol menekan tombol, sesekali condong ke depan
-        const pl = ph + (c.loc.idx || 0) * 1.7;
-        headX = -0.03 + Math.sin(ph * 0.8) * 0.03; headY = Math.sin(ph * 0.35) * 0.08; gz = 0.55;
-        aL += Math.sin(pl * 9) * 0.045; aR += Math.sin(pl * 11 + 1) * 0.045; lean += Math.max(0, Math.sin(pl * 0.9)) * 0.1; bob = Math.max(0, Math.sin(pl * 2.1)) * 0.02;
-      } 
+      else if (ty === 'gaming') { padHold = true; headX = 0.08 + Math.sin(ph * 0.7) * 0.03; headY = Math.sin(ph * 0.4) * 0.06; lean = c.cur.lean + Math.max(0, Math.sin(ph * 0.8)) * 0.07; bob = Math.max(0, Math.sin(ph * 1.7)) * 0.015; aL += Math.sin(ph * 11) * 0.03; aR += Math.sin(ph * 9 + 1) * 0.03; }
       else if (ty === 'billiard') {
         if (inStroke) headX = 0.25; else { const cb = sim.cue(); headY = yawTo(c, TBL.x + cb.x, TBL.z + cb.z); headX = 0.1; }
       }
@@ -1481,7 +1535,8 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     /* disapa: karakter yang diklik berhenti mengetik, menoleh ke kamera, tersenyum, dan melambaikan tangan (Paul kidal → tangan kiri) */
     c.greet += ((selectedId === c.id && !moving && !inStroke ? 1 : 0) - c.greet) * Math.min(1, dt * 7);
     if (c.greet < 0.002) c.greet = 0;
-    let armLz = gz, armRz = -gz;                                  // main PS5: lenganmenekuk kedalam agar kedua tangan memegang controller di depan dada
+    let armLz = 0, armRz = 0;
+    if (padHold) { armLz = 0.45; armRz = -0.45; }                                  // tangan merapat ke controller
     if (c.greet > 0) {
       const g = c.greet, left = c.id === 'paul', wave = Math.sin(t * 7) * 0.25 * g;
       headY = lerp(headY, yawTo(c, camera.position.x, camera.position.z), g); headX = lerp(headX, 0.05, g); bob = lerp(bob, 0, g); lean = lerp(lean, 0, g);
@@ -1496,7 +1551,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     c.head.rotation.y = headY; c.head.rotation.x = headX;
 
     // ekspresi + label
-    const aiming = inStroke, social = kind === 'slot' && (c.loc.type === 'coffee' || c.loc.type === 'sofa' || c.loc.type === 'water');
+    const aiming = inStroke, social = kind === 'slot' && (c.loc.type === 'coffee' || c.loc.type === 'sofa' || c.loc.type === 'water' || c.loc.type === 'gaming');
     setMood(c, c.greet > 0.5 ? 'grin' : (sleeping || c.busy || c.replying || aiming ? 'focus' : (cheering || social ? 'grin' : 'smile')));
     drawTag(c);
     c.tag.visible = true;
@@ -1665,7 +1720,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     scheduleRoams(t);
     KO.TEAM.forEach((e) => updateChar(chars[e.id], dt, t));
     sim.step(dt); syncBalls(); updateScoreboard();
-    updateMonitors(t); updateSteam(t, dt);
+    updateMonitors(t); updateSteam(t, dt); updateGaming(t, dt);
     applyCamera(); updateWalls();
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
@@ -1715,5 +1770,5 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
   S.deselect = function () { followId = null; S.select(null); };
   S.faceDataURL = function (id, mood) { const e = KO.byId(id); return faceCanvas(e, mood || 'smile').toDataURL(); };
   S.ready = () => !!renderer;
-  S.debug = () => ({ chars, sim, occ, TBL, game, ROAM, WATER, BOARD_Z });
+  S.debug = () => ({ chars, sim, occ, TBL, game, ROAM, WATER, BOARD_Z, gm, GM, GM_DOOR });
 })();
