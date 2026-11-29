@@ -49,7 +49,7 @@
   ];
   /* Integrasi n8n AI Agent: hanya karyawan di daftar ini yang dikirim ke n8n (yang lain tetap lewat provider biasa) */
   KO.N8N = {
-    agents: ['Lennon'],   // kosong = Lennon TIDAK memakai n8n (pakai API terpasang, mis. Gemini + Google Search). Isi ['lennon'] untuk mengaktifkan n8n lagi.
+    agents: ['lennon'],   // kosong = Lennon TIDAK memakai n8n (pakai API terpasang, mis. Gemini + Google Search). Isi ['lennon'] untuk mengaktifkan n8n lagi.
     url: 'https://kooala.app.n8n.cloud/agent-webhook/QH8z9n5UqjIHf0Cm/responses',
     timeoutMs: 150000
   };
