@@ -1386,6 +1386,14 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
       }
     }
   }
+   /* batas jalan: ruang utama + Gaming Room; dinding kiri hanya bisa dilewati lewat celah pintu */
+  function clampWalk(c, nx, nz) {
+    const door = nz > DOOR.z0 + 0.45 && nz < DOOR.z1 - 0.45, annex = c.x < ROOM.x0;
+    if (Math.abs(nx - ROOM.x0) < 0.9 && !door) nx = annex ? ROOM.x0 - 0.9 : ROOM.x0 + 0.9;
+    if (nx < ROOM.x0 - 0.9 || (annex && nx < ROOM.x0)) { nx = Math.max(nx, GAME.x0 + 0.9); nz = clamp(nz, GAME.z0 + 0.9, GAME.z1 - 0.9); }
+    else { nx = Math.min(nx, ROOM.x1 - 0.9); nz = clamp(nz, ROOM.z0 + 0.9, ROOM.z1 - 0.9); }
+    c.x = nx; c.z = nz;
+  }
   function avoidOthers(c, dt, step, hx, hz, x0, z0) {
     if (c.ghost > 0) { c.ghost -= dt; return; }     // jaring pengaman: bila buntu, sebentar boleh lewat agar tidak macet permanen
     let px = 0, pz = 0, hit = false;
