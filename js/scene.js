@@ -1110,6 +1110,11 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
       { node: 'M_hub', pts: [[mx + 2.4, mz + 3.4]], pose: 'stand', rot: Math.PI }                                      // berdiri (agen ke-7), kanan
     ];
   })();
+    /* Gaming Room: 2 kursi sofa menghadap TV (−x). Masuk lewat celah pintu dinding kiri → sisi utara sofa → depan sofa (antara TV dan sofa). */
+  SLOT.game = [
+    { node: 'G_pre', pts: [[GSOFA.x - 2.2, GSOFA.z - 1.35], [GSOFA.x - 0.45, GSOFA.z - 1.35]], pose: 'game', rot: -Math.PI / 2 },
+    { node: 'G_pre', pts: [[GSOFA.x - 2.2, GSOFA.z + 1.35], [GSOFA.x - 0.45, GSOFA.z + 1.35]], pose: 'game', rot: -Math.PI / 2 }
+  ];
   const occ = { coffee: [null, null], sofa: [null, null], billiard: [null, null], water: [null], board: [null, null], meeting: [null, null, null, null, null, null, null] };
 
   function buildNav() {
@@ -1125,6 +1130,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     N.link('A_M', 'C_hub');                                                            // pantry
     N.link('A_W', 'S_hub'); N.link('S_hub', 'S_pre');                                  // lounge (lewat celah sekat kaca)
     N.link('F_W', 'B_E');                                                              // biliar
+    N.link('A_W', 'G_a'); N.link('G_a', 'F_W'); N.chain(['G_a', 'G_m', 'G_door', 'G_in', 'G_n', 'G_pre']);      // Gaming Room (lewat celah pintu dinding kiri)
   }
 
   function destDesk(c) { return { kind: 'desk', node: 'E_' + c.id, fwd: [{ x: c.side.x, z: c.side.z }, { x: c.seat.x, z: c.seat.z }], pose: 'desk', rot: c.seat.rot }; }
