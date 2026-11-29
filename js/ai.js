@@ -493,6 +493,8 @@
     if (useN8n(req.emp)) {                         // Lennon → n8n AI Agent dulu (agen lain tidak terpengaruh)
       try { return { text: await callN8n(req, signal), simulated: false, via: 'n8n' }; }
       catch (err) { n8nErr = 'n8n: ' + humanize(err); }   // gagal → lanjut ke API standar seperti agen lain
+    } else if (req.emp === 'lennon' && n8nSettings().on && n8nSettings().url && !(KO.N8N && KO.N8N.agents.indexOf('lennon') >= 0)) {
+      n8nErr = "n8n: DILEWATI — KO.N8N.agents di js/config.js belum berisi 'lennon' (atau config.js lama masih di-cache)";   // diagnosa: n8n sudah diatur tapi tidak dipakai
     }
     const cfg = effective();
     const sys = n8nErr ? Object.assign({}, req, { system: (req.system || '') + '\n\nCATATAN SISTEM: tool pencarian n8n sedang tidak tersambung pada panggilan ini, jadi KAMU TIDAK BISA memverifikasi tren real-time. Terapkan aturan anti-halusinasi: nyatakan jujur bahwa ini bukan tren real-time dan pakai sudut evergreen; jangan mengarang berita/angka.' }) : req;
