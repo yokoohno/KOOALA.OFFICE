@@ -387,9 +387,10 @@
       x.shadowColor = '#8a5cff'; x.fillStyle = '#e8dcff'; x.font = '800 60px "Arial Black", Impact, system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('GAMING ROOM', w / 2, h / 2 + 3);
     });
     const sign = new T.Mesh(new T.PlaneGeometry(6.4, 1.6), new T.MeshBasicMaterial({ map: sg.tex, transparent: true })); sign.position.set(-(GM_TV.x - cx), 8.3, 0.1); back.add(sign);
-    // pot tanaman kecil di sudut + lampu lantai neon
-    box(null, 1.1, 1.0, 1.1, GM.x1 - 1.0, 0.5, GM.z1 - 1.0, '#c97b4a'); box(null, 1.5, 1.4, 1.5, GM.x1 - 1.0, 1.7, GM.z1 - 1.0, '#4fcf80'); box(null, 0.9, 0.9, 0.9, GM.x1 - 0.9, 2.7, GM.z1 - 1.1, '#6fe09a');
-    box(null, 0.14, 4.6, 0.14, GM.x0 + 0.9, 2.3, GM.z1 - 0.9, '#2b2738'); box(null, 0.24, 3.8, 0.24, GM.x0 + 0.9, 2.5, GM.z1 - 0.9, '#8a5cff', { cast: false, mat: basic('#8a5cff') });
+    // dua lampu lantai neon ungu di sudut kiri & kanan (kembar)
+    [GM.x0 + 0.9, GM.x1 - 0.9].forEach((lx) => {
+      box(null, 0.14, 4.6, 0.14, lx, 2.3, GM.z1 - 0.9, '#2b2738'); box(null, 0.24, 3.8, 0.24, lx, 2.5, GM.z1 - 0.9, '#8a5cff', { cast: false, mat: basic('#8a5cff') });
+    });
   }
   /* TV menyala bila ada ≥1 agent duduk bermain; controller meja kembali saat kursinya kosong */
   function updateGaming(t, dt) {
