@@ -950,6 +950,7 @@ palm(w * 0.09, 18, h * 0.8, 9); palm(w * 0.17, -10, h * 0.5, 6); palm(w * 0.91, 
     const mug = new T.Group(); mug.position.set(0, -2.0, 0.55); mug.visible = false; armR.add(mug);
     box(mug, 0.5, 0.6, 0.5, 0, 0, 0, '#ffffff'); box(mug, 0.4, 0.06, 0.4, 0, 0.3, 0, '#6b4423'); box(mug, 0.14, 0.3, 0.14, 0.34, 0, 0, '#ffffff');
     const phone = box(armL, 0.5, 0.08, 0.9, 0, -2.0, 0.5, '#1d2433', { cast: false }); phone.visible = false;
+    const pad = buildPad(); pad.position.set(0, 1.2, 1.3); pad.rotation.x = -0.25; pad.visible = false; body.add(pad);          // controller PS5 di antara kedua tangan (hanya saat bermain)
     function leg(side) {
       const p = new T.Group(); p.position.set(side * 0.5, 0, 0); root.add(p);
       box(p, 0.95, 1.7, 0.95, 0, -0.85, 0, e.pants);
